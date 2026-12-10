@@ -1,8 +1,9 @@
-const { SerialPort }  = require('serialport');
+const { SerialPort, ReadlineParser } = require('serialport');
 const fs              = require('fs');
 const path            = require("path");
+const crypto          = require("crypto");
 const { ipcRenderer } = require("electron");
-const { execSync }    = require('child_process');
+const { spawn }       = require('child_process');
 
 const assets_path = path.join(path.dirname(__dirname), "resources", "assets");
 
@@ -12,10 +13,31 @@ const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");
 const lang = fs.readFileSync(lang_path, "utf-8").split(/\r?\n/);
 
+// Central updater settings (server URL, flash offset, baud rate).
+const updater_config = JSON.parse(fs.readFileSync(path.join(assets_path, "updater-config.json"), "utf-8"));
+const SERVER_URL   = updater_config.server_url;
+const FLASH_OFFSET = updater_config.flash_offset || "0x10000";
+const FLASH_BAUD   = String(updater_config.flash_baud || 921600);
+
 const esptool_path = path.join(assets_path, "esptool.exe");
+const temp_path    = path.join(assets_path, "temp");
 const serialNumber = main_config.serialNumber;
 
+// ESP32-S3 ROM download mode shows up as USB-Serial-JTAG (VID 303A, PID 1001) on a new COM port.
+const ESPRESSIF_VID    = "303a";
+const ROM_DOWNLOAD_PID = "1001";
+
+const SERVER_CONNECT_TIMEOUT  = 10000;
+const SERVER_ANSWER_TIMEOUT   = 10000;
+const DOWNLOAD_TIMEOUT        = 120000;
+const ACK_TIMEOUT             = 5000;
+const DOWNLOAD_PORT_TIMEOUT   = 20000;
+const RECONNECT_TIMEOUT       = 60000;
+const REPLUG_HINT_DELAY       = 10000;
+const VERSION_ANSWER_TIMEOUT  = 2000;
+
 const headline = document.getElementById("headline");
+const log_line = document.getElementById("log");
 const status_log = document.getElementById("status");
 const pre_version = document.getElementById("pre-version");
 const version_log = document.getElementById("version");
@@ -26,6 +48,10 @@ const pre_connection_status_log = document.getElementById("pre-connection-status
 const connection_status_log = document.getElementById("connection-status");
 const back_span = document.getElementById("back-span");
 
+const COLOR_OK    = "rgb(50, 205, 50)";
+const COLOR_ERROR = "rgb(255, 90, 0)";
+const COLOR_WAIT  = "rgb(40, 230, 255)";
+
 document.title = lang[0];
 headline.innerHTML = lang[48];
 pre_version.innerHTML = lang[49];
@@ -35,312 +61,634 @@ newest_version_log.innerHTML = lang[50];
 update_check_span.innerHTML = lang[51];
 back_span.innerHTML = lang[6];
 
-let ws;
-let checking_for_updates;
-let scanning_active = true;
+class UpdateError extends Error {}
 
-ipcRenderer.on("toRenderer_disconnect", disconnectXDeck);
+// ---------------------------------------------------------------- waiting for messages
 
-document.getElementById("check-for-updates").addEventListener("click", () => {
-    if (!checking_for_updates) {
-        checkForUpdates();
-    }
-});
+// Promises that resolve when a matching message arrives (or reject on timeout).
+function createWaiters() {
+    const list = new Set();
 
-document.getElementById("back-btn").addEventListener("click", returnToMainMenu);
+    return {
+        wait(match, ms, timeout_message) {
+            return new Promise((resolve, reject) => {
+                const waiter = { match, resolve, reject };
+                waiter.timer = setTimeout(() => {
+                    list.delete(waiter);
+                    reject(new UpdateError(timeout_message));
+                }, ms);
+                list.add(waiter);
+            });
+        },
+        dispatch(message) {
+            for (const waiter of [...list]) {
+                if (waiter.match(message)) {
+                    clearTimeout(waiter.timer);
+                    list.delete(waiter);
+                    waiter.resolve(message);
+                }
+            }
+        },
+        failAll(message) {
+            for (const waiter of [...list]) {
+                clearTimeout(waiter.timer);
+                list.delete(waiter);
+                waiter.reject(new UpdateError(message));
+            }
+        }
+    };
+}
 
-let serialPort;
+const serialWaiters = createWaiters();
+const serverWaiters = createWaiters();
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isVersionMessage(message) {
+    return (message.type == "version" || message.header == "version_update") && typeof message.version == "string";
+}
+
+// ---------------------------------------------------------------- serial connection
+
+let serialPort = null;
 let port_id;
 
 let currently_connected = false;
+let connecting = false;
+let scanning_active = true;
 let first_time_error = true;
 
-let xdeck_version = main_config.xdeck_version;
+let device_version = null;
 let newest_version;
 
+let ws = null;
+let checking_for_updates = false;
+let updating = false;
+let loading_interval;
+
 function connectXDeck() {
-    serialPort = new SerialPort({
-        path: port_id,
-        baudRate: 115200
-    });
+    connecting = true;
 
-    serialPort.on('open', (event) => {
+    const port = new SerialPort({ path: port_id, baudRate: 115200 });
+    const parser = port.pipe(new ReadlineParser({ delimiter: "\n" }));
+    serialPort = port;
+
+    port.on('open', () => {
+        connecting = false;
+        currently_connected = true;
+        first_time_error = true;
+
         setStatusConnected();
-        console.log("opeed on port: " + port_id);
         ipcRenderer.send("toMain_connected");
+        console.log("opened port " + port_id);
 
-        setTimeout(() => {
-            let request = {
-                type: "get-version"
-            }
-
-            serialPort.write(JSON.stringify(request) + "\n");
-            console.log("asked for version");
-        }, 750);
-
-        currently_connected = true
-        first_time_error = true
+        queryVersion().catch((error) => console.warn(error.message));
     });
 
-    serialPort.on('data', (event) => {
-        console.log("got data");
-        let raw_data = Buffer.from(event).toString();
+    parser.on('data', handleLine);
 
-        try {
-            let data = JSON.parse(raw_data);
-
-            if (data.header == "version_update") {
-                xdeck_version = data.version;
-                version_log.innerHTML = xdeck_version;
-            }
+    port.on('close', () => {
+        connecting = false;
+        currently_connected = false;
+        if (serialPort === port) {
+            serialPort = null;
         }
-        catch (error) {
-            console.warn(error);
-        }
-    });
 
-    serialPort.on('close', (event) => {
         setStatusNotConnected();
         ipcRenderer.send("toMain_disconnected");
-        currently_connected = false;
+
+        serialWaiters.dispatch({ type: "__closed" });
     });
 
-    serialPort.on('error', function (error) {
-        let error_split = error.toString().split(":");
-        let _error = error_split[2];
-    
-        if (_error == " Access denied" && first_time_error) {
+    port.on('error', (error) => {
+        connecting = false;
+        console.warn(error.message);
+
+        if (error.message.includes("Access denied") && first_time_error) {
             setStatusError();
             first_time_error = false;
         }
 
-        if (serialPort.isOpen) {
+        if (port.isOpen) {
             port.close();
         }
     });
 }
 
+// Called once per complete line ("\n"), so JSON split over several chunks arrives in one piece.
+function handleLine(line) {
+    line = line.trim();
+    if (!line) {
+        return;
+    }
+
+    let message;
+    try {
+        message = JSON.parse(line);
+    }
+    catch (error) {
+        console.warn("ignored non-JSON line: " + line);
+        return;
+    }
+
+    if (isVersionMessage(message)) {
+        device_version = message.version;
+        version_log.innerHTML = device_version;
+    }
+    else if (message.type == "error") {
+        console.warn("XDeck error:", message);
+    }
+
+    serialWaiters.dispatch(message);
+}
+
+function sendToXDeck(object) {
+    if (!serialPort || !serialPort.isOpen) {
+        return false;
+    }
+
+    serialPort.write(JSON.stringify(object) + "\n");
+    return true;
+}
+
+// Asks the device for its version (up to 3 tries). Resolves with the version string.
+async function queryVersion() {
+    await sleep(750);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const answer = serialWaiters.wait(isVersionMessage, VERSION_ANSWER_TIMEOUT, lang[50]);
+
+        if (!sendToXDeck({ type: "get-version" })) {
+            answer.catch(() => {});
+            throw new UpdateError(lang[77]);
+        }
+
+        try {
+            return (await answer).version;
+        }
+        catch (error) {
+            console.warn("no version answer, attempt " + (attempt + 1));
+        }
+    }
+
+    throw new UpdateError(lang[50]);
+}
+
+function closePort() {
+    return new Promise((resolve) => {
+        if (!serialPort || !serialPort.isOpen) {
+            return resolve();
+        }
+
+        serialPort.close(() => resolve());
+    });
+}
+
+async function check_ports() {
+    if (!scanning_active || currently_connected || connecting) {
+        return;
+    }
+
+    const ports = await SerialPort.list().catch(() => []);
+    const xdeck = ports.find((port) => port.serialNumber == serialNumber);
+
+    if (xdeck && scanning_active && !currently_connected && !connecting) {
+        port_id = xdeck.path;
+        connectXDeck();
+    }
+}
+
+function disconnectXDeck() {
+    scanning_active = false;
+
+    if (serialPort && serialPort.isOpen) {
+        serialPort.close();
+    }
+}
+
+// ---------------------------------------------------------------- UI helpers
+
 function setStatusConnected() {
-    status_log.innerHTML = "";
-    status_log.style.color = "rgb(50, 205, 50)";
+    status_log.style.color = COLOR_OK;
     status_log.innerHTML = lang[11];
 }
 
 function setStatusError() {
-    status_log.innerHTML = "";
-    status_log.style.color = "rgb(255, 90, 0)";
+    status_log.style.color = COLOR_ERROR;
     status_log.innerHTML = lang[10];
 }
 
 function setStatusNotConnected() {
-    status_log.innerHTML = ""
-    status_log.style.color = "rgb(255, 230, 0)"
-    status_log.innerHTML = lang[9]
+    status_log.style.color = "rgb(255, 230, 0)";
+    status_log.innerHTML = lang[9];
 }
 
-async function check_ports() {
-    SerialPort.list().then(function(ports) {
-        ports.forEach(function(port) {
-            if (port.serialNumber == serialNumber) {
-                port_id = port.path;
-                
-                if (!currently_connected && scanning_active) {
-                    connectXDeck();
-                }
-            }
-        });
-    });
+function setServerStatus(text, color) {
+    pre_connection_status_log.innerHTML = lang[56];
+    connection_status_log.style.color = color;
+    connection_status_log.innerHTML = text;
 }
 
-function disconnectXDeck() {
-    if (serialPort && serialPort.isOpen) {
-        scanning_active = false;
-        serialPort.close();
+function showLog(text, color) {
+    log_line.style.color = color || "";
+    log_line.textContent = text;
+}
+
+function setButtonBusy(busy) {
+    clearInterval(loading_interval);
+
+    if (!busy) {
+        update_check_span.style.color = "";
+        update_check_span.innerHTML = lang[51];
+        return;
     }
 
+    let dots = 0;
+    update_check_span.style.color = "lightblue";
+    update_check_span.innerHTML = lang[55];
+
+    loading_interval = setInterval(() => {
+        dots = (dots + 1) % 4;
+        update_check_span.innerHTML = lang[55] + ".".repeat(dots);
+    }, 500);
+}
+
+// Status line in the "XDeck is updating" popup (forwarded by main.js).
+function popupStatus(text, state = "progress") {
+    ipcRenderer.send("toMain_update-status", { text, state });
 }
 
 function returnToMainMenu() {
-    disconnectXDeck();
-
-    if (ws) {
-        if (ws.readyState == WebSocket.CLOSED) {
-            ws.close();
-        }
+    if (updating) {
+        return;
     }
+
+    disconnectXDeck();
+    closeServer();
 
     setTimeout(() => {
         window.location.href = "../main-menu/index.html";
     }, 50);
 }
 
-function checkForUpdates() {
-    checking_for_updates = true;
+// ---------------------------------------------------------------- update server
 
-    pre_connection_status_log.innerHTML = lang[56];
+function openServer() {
+    return new Promise((resolve, reject) => {
+        let socket;
 
-    connection_status_log.innerHTML = "";
-    connection_status_log.style.color = "rgb(40, 230, 255)";
-    connection_status_log.innerHTML = lang[57];
-
-    update_check_span.innerHTML = "";
-    update_check_span.style.color = "lightblue";
-    update_check_span.innerHTML = lang[55];
-
-    let x = 0;
-    let loading_interval = setInterval(() => {
-        if (x > 3) {
-            update_check_span.innerHTML = lang[51];
-        }
-        else {
-            x = 0;
-            update_check_span.insertAdjacentHTML("beforeend", ".");
-        }
-
-        x += 1;
-    }, 500);
-
-    let connect_timeout = setTimeout(() => {
-        checking_for_updates = false;
-        clearInterval(loading_interval);
-        update_check_span.innerHTML = lang[51];
-        return;
-    }, 10000);
-
-    ws = new WebSocket("ws://schmotzgisserver.ddns.net:3000");
-
-    ws.addEventListener("open", () => {
-        update_check_span.innerHTML = lang[51];
-
-        connection_status_log.innerHTML = "";
-        connection_status_log.style.color = "rgb(50, 205, 50)";
-        connection_status_log.innerHTML = lang[58];
-
-        clearTimeout(connect_timeout);
-        clearInterval(loading_interval);
-
-        setTimeout(() => {
-            let message = {
-                type: "get_version"
-            }
-            
-            ws.send(JSON.stringify(message));
-        }, 500);
-    });
-
-    ws.addEventListener("message", (event) => {
         try {
-            let data = JSON.parse((event.data).toString());
-
-            if (data.type == "version_update") {
-                newest_version = data.body.version;
-                newest_version_log.innerHTML = newest_version;
-
-                ipcRenderer.send("toMain_dialog-set-last-xdeck-version", { data: newest_version });
-                console.info("Got an update: " + newest_version);
-
-                if (newest_version != xdeck_version && currently_connected) {
-                    ipcRenderer.send("toMain_dialog-updating-xdeck");
-
-                    let request = {
-                        type: "get_update",
-                        version: newest_version,
-                    }
-                    
-                    ws.send(JSON.stringify(request));
-
-                    console.info("Sent Update Request: " + newest_version);
-                }
-                else {
-                    checking_for_updates = false;
-                    return ws.close();
-                }
-            }
-            else if (data.type == "update") {
-                let update_version = data.version;
-                console.log("received the update: " + update_version);
-
-                const update_buffer = Buffer.from(data.data, 'base64');
-                let update_path = path.join(assets_path, "temp", data.version + ".bin");
-                fs.writeFileSync(update_path, update_buffer);
-
-                console.log("wrote update to: " + update_path);
-
-                if(!currently_connected) {
-                    return;
-                }
-
-                let command_object = {
-                    type: "enter-download-mode"
-                }
-
-                let command = JSON.stringify(command_object) + "\n";
-
-                serialPort.write(command);
-                console.log("sent download mode command");
-
-                disconnectXDeck();
-
-                /*
-                setTimeout(() => {                    
-                    execSync(`${esptool_path} --port ${port_id} --chip esp32-s3 --baud 921600 --after hard_reset write_flash -z --flash_mode keep --flash_freq keep --flash_size keep 0x0 ${update_path}`, {stdio: 'inherit'});
-                    console.log("flashed update");
-
-                    scanning_active = true;
-                }, 1000);
-                */
-                
-                xdeck_version = update_version;
-                version_log.innerHTML = update_version;
-                main_config.xdeck_version = update_version;
-                fs.writeFileSync(path.join(assets_path, "config.json"), JSON.stringify(main_config));
-
-                //fs.unlinkSync(update_path);
-                
-                return ipcRenderer.send("toMain_dialog-close");
-            }
+            socket = new WebSocket(SERVER_URL);
         }
         catch (error) {
+            return reject(new UpdateError(lang[59]));
+        }
+
+        ws = socket;
+
+        const timer = setTimeout(() => {
+            socket.close();
+            reject(new UpdateError(lang[69]));
+        }, SERVER_CONNECT_TIMEOUT);
+
+        socket.addEventListener("open", () => {
+            clearTimeout(timer);
+            resolve(socket);
+        });
+
+        socket.addEventListener("error", (error) => {
             console.warn(error);
-        }
+            clearTimeout(timer);
+            reject(new UpdateError(lang[59]));
+        });
+
+        socket.addEventListener("close", () => {
+            serverWaiters.failAll(lang[59]);
+        });
+
+        socket.addEventListener("message", (event) => {
+            try {
+                serverWaiters.dispatch(JSON.parse(event.data.toString()));
+            }
+            catch (error) {
+                console.warn(error);
+            }
+        });
     });
+}
 
-    ws.addEventListener("error", (error) => {
-        console.log(error);
+function closeServer() {
+    if (ws && ws.readyState != WebSocket.CLOSED && ws.readyState != WebSocket.CLOSING) {
+        ws.close();
+    }
+    ws = null;
+}
 
-        connection_status_log.innerHTML = "";
-        connection_status_log.style.color = "rgb(255, 90, 0)";
-        connection_status_log.innerHTML = lang[59];
+function serverRequest(request, match, ms, timeout_message) {
+    const answer = serverWaiters.wait(match, ms, timeout_message);
+    ws.send(JSON.stringify(request));
+    return answer;
+}
 
-        update_check_span.innerHTML = "";
-        update_check_span.style.color = "";
-        update_check_span.innerHTML = lang[51];
+// ---------------------------------------------------------------- update flow
 
-        clearTimeout(connect_timeout);
-        clearInterval(loading_interval);
+// -1 if a < b, 0 if equal, 1 if a > b ("0.1.10" > "0.1.9").
+function compareVersions(a, b) {
+    const pa = String(a).split(".");
+    const pb = String(b).split(".");
 
-        update_check_span.innerHTML = lang[51];
-        checking_for_updates = false;
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const na = parseInt(pa[i] || "0", 10);
+        const nb = parseInt(pb[i] || "0", 10);
+
+        if (isNaN(na) || isNaN(nb)) {
+            return String(a).localeCompare(String(b));
+        }
+        if (na != nb) {
+            return na < nb ? -1 : 1;
+        }
+    }
+
+    return 0;
+}
+
+async function checkForUpdates() {
+    if (checking_for_updates || updating) {
         return;
-    });
-}
+    }
 
-function main() {
-    ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
-        let version = data.data;
+    checking_for_updates = true;
+    setButtonBusy(true);
+    showLog("");
+    setServerStatus(lang[57], COLOR_WAIT);
 
-        if (version) {
-            newest_version_log.innerHTML = version;
+    try {
+        await openServer();
+        setServerStatus(lang[58], COLOR_OK);
+
+        const answer = await serverRequest({ type: "get_version" }, (m) => m.type == "version_update", SERVER_ANSWER_TIMEOUT, lang[69]);
+        newest_version = answer.body && answer.body.version;
+
+        if (!newest_version) {
+            throw new UpdateError(lang[69]);
         }
-    });
-    
-    setTimeout(() => {
-        ipcRenderer.send("toMain_dialog-get-last-xdeck-version");
-    }, 100);
 
-    setStatusNotConnected();
+        newest_version_log.innerHTML = newest_version;
+        ipcRenderer.send("toMain_dialog-set-last-xdeck-version", { data: newest_version });
 
-    setInterval(check_ports, 50);
+        if (!currently_connected) {
+            showLog(lang[77], COLOR_ERROR);
+            return;
+        }
+
+        // Unknown device version (no answer) -> update anyway.
+        if (device_version && compareVersions(newest_version, device_version) <= 0) {
+            showLog(lang[68], COLOR_OK);
+            return;
+        }
+
+        setButtonBusy(false);
+        await runUpdate(newest_version);
+    }
+    catch (error) {
+        console.warn(error);
+
+        if (ws === null || ws.readyState != WebSocket.OPEN) {
+            setServerStatus(lang[59], COLOR_ERROR);
+        }
+        showLog(error instanceof UpdateError ? error.message : String(error), COLOR_ERROR);
+    }
+    finally {
+        closeServer();
+        setButtonBusy(false);
+        checking_for_updates = false;
+    }
 }
 
-window.onload = main();
+async function runUpdate(version) {
+    if (!/^[0-9A-Za-z._-]+$/.test(version)) {
+        throw new UpdateError(lang[70]);
+    }
+
+    updating = true;
+    ipcRenderer.send("toMain_dialog-updating-xdeck");
+
+    let update_path = null;
+
+    try {
+        // 1. download
+        popupStatus(lang[60]);
+        const answer = await serverRequest(
+            { type: "get_update", version },
+            (m) => m.type == "update" || m.type == "error",
+            DOWNLOAD_TIMEOUT,
+            lang[70]
+        );
+
+        if (answer.type == "error" || !answer.data) {
+            throw new UpdateError(lang[70] + (answer.message ? " (" + answer.message + ")" : ""));
+        }
+
+        const buffer = Buffer.from(answer.data, "base64");
+
+        if (answer.sha256 && crypto.createHash("sha256").update(buffer).digest("hex") != answer.sha256) {
+            throw new UpdateError(lang[76]);
+        }
+        // Every ESP32 app image starts with the magic byte 0xE9.
+        if (buffer.length < 1024 || buffer[0] != 0xE9) {
+            throw new UpdateError(lang[70]);
+        }
+
+        closeServer();
+
+        fs.mkdirSync(temp_path, { recursive: true });
+        update_path = path.join(temp_path, version + ".bin");
+        fs.writeFileSync(update_path, buffer);
+        console.log("wrote update to " + update_path);
+
+        // 2. download mode
+        if (!currently_connected) {
+            throw new UpdateError(lang[77]);
+        }
+
+        popupStatus(lang[61]);
+        const ports_before = new Set((await SerialPort.list().catch(() => [])).map((p) => p.path));
+
+        scanning_active = false;
+        const ack = serialWaiters.wait(
+            (m) => (m.type == "ack" && m.cmd == "enter-download-mode") || m.type == "__closed",
+            ACK_TIMEOUT,
+            lang[71]
+        );
+        sendToXDeck({ type: "enter-download-mode" });
+        await ack;      // firmware < 0.1.0 sends no ack, the port closing counts as well
+        await closePort();
+
+        // 3. find the ROM download port
+        popupStatus(lang[62]);
+        const download_port = await findDownloadPort(ports_before);
+        console.log("download port: " + download_port);
+
+        // 4. flash
+        popupStatus(lang[63] + " 0 %");
+        const reset_ok = await flash(download_port, update_path);
+
+        // 5. wait for the XDeck to come back and check the version.
+        // If the reset failed or the chip stays in download mode, unplugging it (power-on reset) helps.
+        popupStatus(reset_ok ? lang[64] : lang[78]);
+        device_version = null;
+        version_log.innerHTML = lang[50];
+
+        const hint_timer = setTimeout(() => popupStatus(lang[78]), REPLUG_HINT_DELAY);
+        const reconnected = serialWaiters.wait(isVersionMessage, RECONNECT_TIMEOUT, lang[74]);
+        scanning_active = true;
+
+        let new_version;
+        try {
+            new_version = (await reconnected).version;
+        }
+        finally {
+            clearTimeout(hint_timer);
+        }
+
+        if (new_version != version) {
+            throw new UpdateError(lang[75] + " (" + new_version + ")");
+        }
+
+        saveXDeckVersion(version);
+
+        popupStatus(lang[65], "success");
+        showLog(lang[65], COLOR_OK);
+
+        setTimeout(() => ipcRenderer.send("toMain_dialog-close"), 3000);
+    }
+    catch (error) {
+        console.warn(error);
+
+        const message = error instanceof UpdateError ? error.message : String(error);
+        popupStatus(lang[66] + " " + message, "error");
+        showLog(lang[66] + " " + message, COLOR_ERROR);
+    }
+    finally {
+        scanning_active = true;
+        updating = false;
+        ipcRenderer.send("toMain_update-finished");
+
+        if (update_path) {
+            fs.rm(update_path, { force: true }, () => {});
+        }
+    }
+}
+
+// Waits for a new Espressif port that is not the XDeck itself (ROM download mode).
+async function findDownloadPort(ports_before) {
+    const deadline = Date.now() + DOWNLOAD_PORT_TIMEOUT;
+
+    while (Date.now() < deadline) {
+        const ports = await SerialPort.list().catch(() => []);
+
+        const fresh = ports.filter((p) =>
+            (p.vendorId || "").toLowerCase() == ESPRESSIF_VID &&
+            p.serialNumber != serialNumber &&
+            !ports_before.has(p.path)
+        );
+
+        const pick = fresh.find((p) => (p.productId || "").toLowerCase() == ROM_DOWNLOAD_PID) || fresh[0];
+
+        if (pick) {
+            await sleep(500);   // give the driver a moment
+            return pick.path;
+        }
+
+        await sleep(250);
+    }
+
+    throw new UpdateError(lang[72]);
+}
+
+function flash(port, file) {
+    return new Promise((resolve, reject) => {
+        const args = [
+            "--chip", "esp32s3",
+            "--port", port,
+            "--baud", FLASH_BAUD,
+            "--before", "no_reset",
+            "--after", "hard_reset",
+            "write_flash", "-z", FLASH_OFFSET, file
+        ];
+
+        let child;
+        try {
+            child = spawn(esptool_path, args, { windowsHide: true });
+        }
+        catch (error) {
+            return reject(new UpdateError(lang[73] + " " + error.message));
+        }
+
+        let output = "";
+
+        const onData = (chunk) => {
+            const text = chunk.toString();
+            output = (output + text).slice(-8000);
+
+            const percents = [...text.matchAll(/\((\d+)\s*%\)/g)];
+            if (percents.length) {
+                popupStatus(lang[63] + " " + percents[percents.length - 1][1] + " %");
+            }
+        };
+
+        child.stdout.on("data", onData);
+        child.stderr.on("data", onData);
+
+        child.on("error", (error) => {
+            reject(new UpdateError(lang[73] + " " + error.message));
+        });
+
+        child.on("close", (code) => {
+            console.log(output);
+
+            if (code === 0) {
+                return resolve(true);
+            }
+
+            // On native USB the port vanishes during "Hard resetting via RTS pin...", and esptool
+            // then exits with an error (e.g. PermissionError 13) although the flash was written and
+            // verified. The version check after reconnecting is the real proof.
+            if (/Hash of data verified/i.test(output)) {
+                console.warn("esptool failed after a verified write (reset step), continuing");
+                return resolve(false);
+            }
+
+            const last_line = output.trim().split(/\r?\n/).pop() || ("exit code " + code);
+            reject(new UpdateError(lang[73] + " " + last_line));
+        });
+    });
+}
+
+// Only called after the version was verified on the device.
+function saveXDeckVersion(version) {
+    const config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
+    config.xdeck_version = version;
+    main_config.xdeck_version = version;
+    fs.writeFileSync(main_config_path, JSON.stringify(config));
+}
+
+// ---------------------------------------------------------------- start
+
+ipcRenderer.on("toRenderer_disconnect", disconnectXDeck);
+
+ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
+    if (data.data) {
+        newest_version_log.innerHTML = data.data;
+    }
+});
+
+document.getElementById("check-for-updates").addEventListener("click", checkForUpdates);
+document.getElementById("back-btn").addEventListener("click", returnToMainMenu);
+
+setTimeout(() => {
+    ipcRenderer.send("toMain_dialog-get-last-xdeck-version");
+}, 100);
+
+setStatusNotConnected();
+setInterval(check_ports, 250);

@@ -1,0 +1,5 @@
+{
+    "server_url": "ws://schmotzgisserver.ddns.net:3000",
+    "flash_offset": "0x10000",
+    "flash_baud": 921600
+}

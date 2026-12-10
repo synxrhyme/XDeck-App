@@ -58,3 +58,22 @@ Verbindungsstatus:
 Warte auf Verbindung...
 Mit Server verbunden
 Error bei der Serververbindung
+Firmware wird heruntergeladen...
+XDeck wechselt in den Download-Modus...
+Warte auf den Download-Port...
+Firmware wird geschrieben:
+XDeck startet neu...
+Update erfolgreich!
+Update fehlgeschlagen:
+Schließen
+Die Firmware ist aktuell.
+Der Server antwortet nicht.
+Download der Firmware fehlgeschlagen.
+Das XDeck hat den Download-Modus nicht bestätigt.
+Download-Port nicht gefunden. XDeck abziehen, wieder einstecken und erneut versuchen.
+esptool ist fehlgeschlagen.
+XDeck nach dem Update nicht gefunden.
+Die Version nach dem Update stimmt nicht.
+Die Prüfsumme der Firmware stimmt nicht.
+Das XDeck ist nicht verbunden.
+Firmware geschrieben. Startet das XDeck nicht neu, zieh es kurz ab und steck es wieder ein.

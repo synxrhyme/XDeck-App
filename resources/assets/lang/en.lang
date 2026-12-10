@@ -58,3 +58,22 @@ Connection status:
 Waiting for connection...
 Connected to server
 Error connecting to server
+Downloading firmware...
+XDeck is entering download mode...
+Waiting for the download port...
+Writing firmware:
+XDeck is restarting...
+Update successful!
+Update failed:
+Close
+The firmware is up to date.
+The server is not responding.
+Downloading the firmware failed.
+The XDeck did not confirm download mode.
+Download port not found. Unplug the XDeck, plug it back in and try again.
+esptool failed.
+XDeck not found after the update.
+The version after the update does not match.
+The firmware checksum does not match.
+The XDeck is not connected.
+Firmware written. If the XDeck does not restart, unplug it briefly and plug it back in.

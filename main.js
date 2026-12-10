@@ -30,6 +30,9 @@ let currently_connected = false;
 
 let firmware_version;
 
+let xdeck_updating = false;   // firmware update running -> windows must not close
+let update_status = null;     // last status for the update popup
+
 function createWindow() {
     const win = new BrowserWindow({
         show: false,
@@ -60,7 +63,7 @@ function createWindow() {
 
         if (type == "updating-xdeck") {
             _width = 650;
-            _height = 180;
+            _height = 260;
         }
         else {
             _width = 450;
@@ -86,12 +89,12 @@ function createWindow() {
             dialogWindow.loadFile(path.join(assets_path, "updating-xdeck", "index.html"));
 
             dialogWindow.on("close", (event) => {
-                event.preventDefault();
+                if (xdeck_updating) {
+                    event.preventDefault();
+                }
             });
 
-            dialogWindow.webContents.on("toMain_close-updater", () => {
-                dialogWindow.destroy();
-            });
+            dialogWindow.webContents.on("did-finish-load", sendUpdateStatus);
         }
         else {
             dialogWindow.loadFile(path.join(assets_path, "dialog-window", "index.html"));
@@ -119,6 +122,12 @@ function createWindow() {
         }
 
         dialogWindow.once('ready-to-show', () => { dialogWindow.show(); });
+    }
+
+    function sendUpdateStatus() {
+        if (update_status && dialogWindow && !dialogWindow.isDestroyed()) {
+            dialogWindow.webContents.send("toDialog_update-status", update_status);
+        }
     }
 
     function createErrorBox(type) {
@@ -171,7 +180,9 @@ function createWindow() {
         app.exit(0);
     })
 
-    ipcMain.on("toMain_dialog-close", () => { dialogWindow.destroy(); })
+    ipcMain.on("toMain_dialog-close", () => {
+        if (dialogWindow && !dialogWindow.isDestroyed()) { dialogWindow.destroy(); }
+    });
 
     ipcMain.on("toMain_errorbox-close",    () => { errorBox.destroy(); })
     ipcMain.on("toMain_errorbox-redirect", () => {
@@ -195,7 +206,9 @@ function createWindow() {
     ipcMain.on("toMain_notAlwaysOnTop",                  () => { win.setAlwaysOnTop(false);                      });
     ipcMain.on("toMain_askForExit",                      () => { createCustomDialog("redirect");                 });
     ipcMain.on("toMain_askForExit_nameIncomplete",       () => { createCustomDialog("redirect-nameIncomplete");  });
-    ipcMain.on("toMain_dialog-updating-xdeck",           () => { createCustomDialog("updating-xdeck");           });
+    ipcMain.on("toMain_dialog-updating-xdeck",           () => { xdeck_updating = true; update_status = null; createCustomDialog("updating-xdeck"); });
+    ipcMain.on("toMain_update-status",                   (event, args) => { update_status = args; sendUpdateStatus(); });
+    ipcMain.on("toMain_update-finished",                 () => { xdeck_updating = false;                         });
     ipcMain.on("toMain_nameIncomplete",                  () => { createErrorBox("name-incomplete");              });
     ipcMain.on("toMain_controldeckNotConnected",         () => { createErrorBox("xdeck-not-connected");          });
     ipcMain.on("toMain_controldeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
@@ -205,6 +218,12 @@ function createWindow() {
 
 
     win.on('close', (event) => {
+        if (xdeck_updating) {
+            event.preventDefault();
+            if (dialogWindow && !dialogWindow.isDestroyed()) { dialogWindow.show(); dialogWindow.focus(); }
+            return;
+        }
+
         if (currently_connected) {
             event.preventDefault();
 
