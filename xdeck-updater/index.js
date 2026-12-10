@@ -2,6 +2,7 @@ const { SerialPort }  = require('serialport');
 const fs              = require('fs');
 const path            = require("path");
 const { ipcRenderer } = require("electron");
+const { execSync }    = require('child_process');
 
 const assets_path = path.join(path.dirname(__dirname), "resources", "assets");
 
@@ -11,6 +12,7 @@ const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");
 const lang = fs.readFileSync(lang_path, "utf-8").split(/\r?\n/);
 
+const esptool_path = path.join(assets_path, "esptool.exe");
 const serialNumber = main_config.serialNumber;
 
 const headline = document.getElementById("headline");
@@ -37,6 +39,8 @@ let ws;
 let checking_for_updates;
 let scanning_active = true;
 
+ipcRenderer.on("toRenderer_disconnect", disconnectXDeck);
+
 document.getElementById("check-for-updates").addEventListener("click", () => {
     if (!checking_for_updates) {
         checkForUpdates();
@@ -46,7 +50,7 @@ document.getElementById("check-for-updates").addEventListener("click", () => {
 document.getElementById("back-btn").addEventListener("click", returnToMainMenu);
 
 let serialPort;
-let port_id = main_config.port_id;
+let port_id;
 
 let currently_connected = false;
 let first_time_error = true;
@@ -62,6 +66,8 @@ function connectXDeck() {
 
     serialPort.on('open', (event) => {
         setStatusConnected();
+        console.log("opeed on port: " + port_id);
+        ipcRenderer.send("toMain_connected");
 
         setTimeout(() => {
             let request = {
@@ -69,13 +75,15 @@ function connectXDeck() {
             }
 
             serialPort.write(JSON.stringify(request) + "\n");
-        }, 100);
+            console.log("asked for version");
+        }, 750);
 
         currently_connected = true
         first_time_error = true
     });
 
     serialPort.on('data', (event) => {
+        console.log("got data");
         let raw_data = Buffer.from(event).toString();
 
         try {
@@ -93,6 +101,7 @@ function connectXDeck() {
 
     serialPort.on('close', (event) => {
         setStatusNotConnected();
+        ipcRenderer.send("toMain_disconnected");
         currently_connected = false;
     });
 
@@ -103,6 +112,10 @@ function connectXDeck() {
         if (_error == " Access denied" && first_time_error) {
             setStatusError();
             first_time_error = false;
+        }
+
+        if (serialPort.isOpen) {
+            port.close();
         }
     });
 }
@@ -128,13 +141,10 @@ function setStatusNotConnected() {
 async function check_ports() {
     SerialPort.list().then(function(ports) {
         ports.forEach(function(port) {
-            if (port.serialNumber == serialNumber && !currently_connected) {    
-                if (main_config.port_id != port_id) {
-                    main_config.port_id = port_id;
-                    fs.writeFileSync(path.join(assets_path, "config.json"), JSON.stringify(main_config));
-                }
+            if (port.serialNumber == serialNumber) {
+                port_id = port.path;
                 
-                if (scanning_active) {
+                if (!currently_connected && scanning_active) {
                     connectXDeck();
                 }
             }
@@ -142,11 +152,16 @@ async function check_ports() {
     });
 }
 
-function returnToMainMenu() {
-    if (currently_connected) {
+function disconnectXDeck() {
+    if (serialPort && serialPort.isOpen) {
         scanning_active = false;
         serialPort.close();
     }
+
+}
+
+function returnToMainMenu() {
+    disconnectXDeck();
 
     if (ws) {
         if (ws.readyState == WebSocket.CLOSED) {
@@ -154,7 +169,9 @@ function returnToMainMenu() {
         }
     }
 
-    window.location.href = "../main-menu/index.html";
+    setTimeout(() => {
+        window.location.href = "../main-menu/index.html";
+    }, 50);
 }
 
 function checkForUpdates() {
@@ -220,6 +237,7 @@ function checkForUpdates() {
                 newest_version_log.innerHTML = newest_version;
 
                 ipcRenderer.send("toMain_dialog-set-last-xdeck-version", { data: newest_version });
+                console.info("Got an update: " + newest_version);
 
                 if (newest_version != xdeck_version && currently_connected) {
                     ipcRenderer.send("toMain_dialog-updating-xdeck");
@@ -230,6 +248,8 @@ function checkForUpdates() {
                     }
                     
                     ws.send(JSON.stringify(request));
+
+                    console.info("Sent Update Request: " + newest_version);
                 }
                 else {
                     checking_for_updates = false;
@@ -237,11 +257,47 @@ function checkForUpdates() {
                 }
             }
             else if (data.type == "update") {
-                const update_buffer = Buffer.from(data.data, 'base64');
-                fs.writeFileSync(path.join(assets_path, "temp", data.version + ".bin"), update_buffer);
+                let update_version = data.version;
+                console.log("received the update: " + update_version);
 
-                main_config.xdeck_version = data.version;
+                const update_buffer = Buffer.from(data.data, 'base64');
+                let update_path = path.join(assets_path, "temp", data.version + ".bin");
+                fs.writeFileSync(update_path, update_buffer);
+
+                console.log("wrote update to: " + update_path);
+
+                if(!currently_connected) {
+                    return;
+                }
+
+                let command_object = {
+                    type: "enter-download-mode"
+                }
+
+                let command = JSON.stringify(command_object) + "\n";
+
+                serialPort.write(command);
+                console.log("sent download mode command");
+
+                disconnectXDeck();
+
+                /*
+                setTimeout(() => {                    
+                    execSync(`${esptool_path} --port ${port_id} --chip esp32-s3 --baud 921600 --after hard_reset write_flash -z --flash_mode keep --flash_freq keep --flash_size keep 0x0 ${update_path}`, {stdio: 'inherit'});
+                    console.log("flashed update");
+
+                    scanning_active = true;
+                }, 1000);
+                */
+                
+                xdeck_version = update_version;
+                version_log.innerHTML = update_version;
+                main_config.xdeck_version = update_version;
                 fs.writeFileSync(path.join(assets_path, "config.json"), JSON.stringify(main_config));
+
+                //fs.unlinkSync(update_path);
+                
+                return ipcRenderer.send("toMain_dialog-close");
             }
         }
         catch (error) {

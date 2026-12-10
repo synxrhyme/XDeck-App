@@ -30,12 +30,17 @@ lang_select_span.innerHTML = lang[28];
 back_span.innerHTML = lang[6];
 
 document.getElementById("checkbox-always-on-top").addEventListener("click", () => {
-    ipcRenderer.send("alwaysOnTop");
+    if (always_on_top_checkbox.checked) {
+        ipcRenderer.send("toMain_alwaysOnTop");
+    }
+    else {
+        ipcRenderer.send("toMain_notAlwaysOnTop");
+    }
 
     if (main_config.always_on_top != always_on_top_checkbox.checked) {
         main_config.always_on_top = always_on_top_checkbox.checked;
 
-        fs.writeFileSync(path.join(assets_path, "config.json"), main_config);
+        fs.writeFileSync(main_config_path, JSON.stringify(main_config));
     }
 });
 
@@ -45,7 +50,7 @@ lang_select.addEventListener("change", () => {
     if (main_config.lang_name != selected_lang_name) {
         main_config.lang_name = selected_lang_name;
 
-        fs.writeFileSync(main_config_path, main_config);
+        fs.writeFileSync(main_config_path, JSON.stringify(main_config));
         window.location.href = "./index.html";
     }
 });

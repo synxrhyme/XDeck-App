@@ -6,3 +6,8 @@
 
     letter-spacing: 0.5px;
 }
+
+#text-span {
+    padding-left: 20px;
+    padding-right: 20px;
+}

@@ -55,9 +55,21 @@ function createWindow() {
     }
 
     function createCustomDialog(type) {
+        let _width;
+        let _height;
+
+        if (type == "updating-xdeck") {
+            _width = 650;
+            _height = 180;
+        }
+        else {
+            _width = 450;
+            _height = 165;
+        }
+
         dialogWindow = new BrowserWindow({
-            width: 450,
-            height: 165,
+            width: _width,
+            height: _height,
             resizable: false,
             frame: false,
             modal: true,
@@ -179,6 +191,8 @@ function createWindow() {
     ipcMain.on("toMain_savedValues",                     () => { unsaved_changes = false;                        });
     ipcMain.on("toMain_nameIncompleteVal",               () => { name_incomplete = true;                         });
     ipcMain.on("toMain_nameCompleteVal",                 () => { name_incomplete = false;                        });
+    ipcMain.on("toMain_alwaysOnTop",                     () => { win.setAlwaysOnTop(true);                       });
+    ipcMain.on("toMain_notAlwaysOnTop",                  () => { win.setAlwaysOnTop(false);                      });
     ipcMain.on("toMain_askForExit",                      () => { createCustomDialog("redirect");                 });
     ipcMain.on("toMain_askForExit_nameIncomplete",       () => { createCustomDialog("redirect-nameIncomplete");  });
     ipcMain.on("toMain_dialog-updating-xdeck",           () => { createCustomDialog("updating-xdeck");           });
@@ -194,6 +208,8 @@ function createWindow() {
         if (currently_connected) {
             event.preventDefault();
 
+            win.webContents.send("toRenderer_disconnect");
+
             if (name_incomplete) {
                 createErrorBox("name-incomplete");
             }
@@ -201,7 +217,9 @@ function createWindow() {
                 createCustomDialog("close");
             }
             else {
-                app.exit(0);
+                setTimeout(() => {
+                    app.exit(0);
+                }, 100);
             }
         }
     });
