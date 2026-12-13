@@ -3,6 +3,7 @@ const { app, BrowserWindow }                        = require('electron/main');
 const { updateElectronApp }                         = require("update-electron-app");
 const fs                                            = require("fs");
 const path                                          = require("path");
+const { createDevice }                              = require("./device");
 
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) { app.quit(); }
@@ -212,6 +213,30 @@ function createWindow() {
     ipcMain.on("toMain_nameIncomplete",                  () => { createErrorBox("name-incomplete");              });
     ipcMain.on("toMain_controldeckNotConnected",         () => { createErrorBox("xdeck-not-connected");          });
     ipcMain.on("toMain_controldeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
+
+    // Device layer: open while a page wants it, released on every navigation (updater opens the port itself).
+    const device = createDevice(main_config.serialNumber, (kind, data) => {
+        if (!win.isDestroyed()) { win.webContents.send("toRenderer_device-" + kind, data); }
+    });
+    win.webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) { device.stop(); } });
+    ipcMain.on("toMain_device-start", () => { device.start(); });
+    ipcMain.on("toMain_device-send",  (event, msg) => { device.send(msg); });
+
+    // Button actions live only on the PC (never on the device), see vault "Aktionen-System".
+    const actions_path = path.join(app.getPath("userData"), "actions.json");
+    ipcMain.handle("toMain_actions-get", () => {
+        try { return JSON.parse(fs.readFileSync(actions_path, "utf-8")); } catch { return {}; }
+    });
+    ipcMain.handle("toMain_actions-set", (event, actions) => {
+        fs.writeFileSync(actions_path, JSON.stringify(actions, null, 2));
+    });
+    ipcMain.handle("toMain_pick-file", async (event, kind) => {
+        const filters = kind == "sound"
+            ? [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "flac", "m4a"] }]
+            : [{ name: "Programme", extensions: ["exe", "lnk", "bat", "cmd"] }, { name: "*", extensions: ["*"] }];
+        const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters });
+        return result.canceled ? null : result.filePaths[0];
+    });
 
     ipcMain.on("toMain_dialog-get-last-xdeck-version",   ()            => { win.webContents.send("toRenderer_xdeck-firmware-version", { data: firmware_version }); });
     ipcMain.on("toMain_dialog-set-last-xdeck-version",   (event, args) => { firmware_version = args.data; });

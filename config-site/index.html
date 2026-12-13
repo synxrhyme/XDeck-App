@@ -2,126 +2,84 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="../resources/assets/css/fontawesome-all.css" />
-    <link rel="stylesheet" href="../resources/assets/css/general.css">
+    <!-- the inline import map is allowed by its hash; recompute it when the map changes -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" />
+    <link rel="stylesheet" href="../resources/assets/css/general.css" />
     <link rel="stylesheet" href="../resources/assets/css/loader.css" />
     <link rel="stylesheet" href="./style.css" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'"
-    />
-    <meta
-      http-equiv="X-Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'"
-    />
+    <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
     <title></title>
   </head>
 
-  <div id="loader-wrapper">
-    <div id="loader"></div>
-    <div id="loader-section-left"></div>
-    <div id="loader-section-right"></div>
-  </div>
-
   <body>
-    <header>
-      <p id="headline"></p>
-    </header>
+    <div id="loader-wrapper">
+      <div id="loader"></div>
+      <div id="loader-section-left"></div>
+      <div id="loader-section-right"></div>
+    </div>
 
-    <main>
-      <div class="log-div">
-        <p class="text" id="log"></p>
-        <p class="text" id="status"></p>
-      </div>
+    <div class="page">
+      <header class="topbar">
+        <button class="back-btn" id="back-button"><span id="back-span"></span></button>
+        <h1 id="title"></h1>
+        <p class="status" id="status"><span class="dot"></span><span id="status-text"></span></p>
+      </header>
 
-      <div class="menu" tabindex="-1">
-        <div class="option" id="option-1" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-1" tabindex="-1"></p>
-            <p class="keys" id="keys-button-1" tabindex="-1"></p>
+      <main class="workspace">
+        <section class="stage">
+          <canvas id="deck"></canvas>
+          <p class="hint" id="hint"></p>
+          <div class="bg-card">
+            <label for="bg-color" id="bg-label"></label>
+            <input type="color" id="bg-color" disabled />
           </div>
-          <button class="config" id="button-1-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
+        </section>
 
-        <div class="option" id="option-2" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-2" tabindex="-1"></p>
-            <p class="keys" id="keys-button-2" tabindex="-1"></p>
+        <aside class="panel" id="panel" aria-hidden="true">
+          <div class="panel-head">
+            <h2 id="panel-title"></h2>
+            <button class="icon-btn" id="panel-close">&times;</button>
           </div>
-          <button class="config" id="button-2-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-3" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-3" tabindex="-1"></p>
-            <p class="keys" id="keys-button-3" tabindex="-1"></p>
+          <label class="label" for="name-input" id="name-label"></label>
+          <div class="name-row">
+            <input type="text" id="name-input" maxlength="20" spellcheck="false" />
+            <span id="name-left"></span>
           </div>
-          <button class="config" id="button-3-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-4" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-4" tabindex="-1"></p>
-            <p class="keys" id="keys-button-4" tabindex="-1"></p>
+          <div class="colors">
+            <label class="color-field"><span id="base-label"></span><input type="color" id="base-color" /></label>
+            <label class="color-field"><span id="fade-label"></span><input type="color" id="fade-color" /></label>
           </div>
-          <button class="config" id="button-4-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-5" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-5" tabindex="-1"></p>
-            <p class="keys" id="keys-button-5" tabindex="-1"></p>
+          <p class="label" id="mode-label"></p>
+          <div class="segmented" role="group" aria-labelledby="mode-label">
+            <button id="mode-tap" aria-pressed="false"></button>
+            <button id="mode-hold" aria-pressed="false"></button>
           </div>
-          <button class="config" id="button-5-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-6" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-6" tabindex="-1"></p>
-            <p class="keys" id="keys-button-6" tabindex="-1"></p>
+          <label class="label" for="action-type" id="action-label"></label>
+          <select id="action-type"></select>
+
+          <div id="action-keybind">
+            <p class="label" id="keys-label"></p>
+            <div class="key-selects"></div>
           </div>
-          <button class="config" id="button-6-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-7" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-7" tabindex="-1"></p>
-            <p class="keys" id="keys-button-7" tabindex="-1"></p>
+          <div id="action-path">
+            <div class="path-row">
+              <input type="text" id="action-value" spellcheck="false" />
+              <button class="small-btn" id="action-browse"></button>
+            </div>
+            <p class="note" id="action-note"></p>
           </div>
-          <button class="config" id="button-7-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
 
-        <div class="option" id="option-8" tabindex="-1">
-          <div class="display" tabindex="-1">
-            <p class="name" id="name-button-8" tabindex="-1"></p>
-            <p class="keys" id="keys-button-8" tabindex="-1"></p>
-          </div>
-          <button class="config" id="button-8-config">
-            <span class="edit-span"></span>
-          </button>
-        </div>
-      </div>
+          <p class="save-state" id="save-state"></p>
+        </aside>
+      </main>
+    </div>
 
-      <button class="back-btn" id="back-button">
-        <span id="back-span"></span>
-      </button>
-    </main>
-    
-    <script src="./index.js"></script>
+    <script type="module" src="./index.mjs"></script>
     <script src="../renderer.js"></script>
   </body>
 </html>

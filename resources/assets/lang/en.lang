@@ -77,3 +77,22 @@ The version after the update does not match.
 The firmware checksum does not match.
 The XDeck is not connected.
 Firmware written. If the XDeck does not restart, unplug it briefly and plug it back in.
+Mode:
+Tap
+Hold
+Action:
+Open app
+Run keybind
+Run command
+Play sound
+Browse…
+Background:
+Saved
+Saving failed
+Click a key or press 1–8.
+Program or file
+Command, e.g. notepad.exe
+Sound file
+Runs once the XDeck service is running. The key then sends no keybind.
+Keys (up to 5):
+Close

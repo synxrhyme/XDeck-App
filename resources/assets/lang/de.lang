@@ -77,3 +77,22 @@ Die Version nach dem Update stimmt nicht.
 Die Prüfsumme der Firmware stimmt nicht.
 Das XDeck ist nicht verbunden.
 Firmware geschrieben. Startet das XDeck nicht neu, zieh es kurz ab und steck es wieder ein.
+Modus:
+Tippen
+Halten
+Aktion:
+App öffnen
+Keybind ausführen
+Befehl ausführen
+Sound abspielen
+Durchsuchen…
+Hintergrund:
+Gespeichert
+Speichern fehlgeschlagen
+Klicke auf eine Taste oder drücke 1–8.
+Programm oder Datei
+Befehl, z. B. notepad.exe
+Sound-Datei
+Wird ausgeführt, sobald der XDeck-Dienst läuft. Die Taste sendet dann keinen Keybind.
+Tasten (bis zu 5):
+Schließen
