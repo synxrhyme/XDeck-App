@@ -68,6 +68,21 @@
 }
 .bg-card input[type="color"] { width: 44px; height: 28px; }
 
+.fps {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    margin: 0;
+    padding: 6px 12px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;   /* digits keep their width, the pill does not jitter */
+    pointer-events: none;
+}
+
 /* ---- editor panel (slides in from the right) ---- */
 .panel {
     display: flex;

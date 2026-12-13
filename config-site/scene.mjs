@@ -20,10 +20,11 @@ const BG_LEDS = [4, 5, 6, 7];                     // background row between the 
 const GLOW_HDR = 2;        // glow brighter than white, so only the LEDs pass the bloom threshold
 const MM = 0.034;          // model units per millimetre
 const DESK_GAP = 150 * MM; // the deck floats 15 cm above the desk
+const DECOR_SCALE = 0.4;    // desk decoration is shrunk, real sizes dwarf the small deck
 const BG_DOWNSCALE = 8;    // background is rendered at 1/8 resolution ...
 const BG_BLUR_PASSES = 4;  // ... and blurred again, so the desk can only be guessed
 
-export async function createDeckScene(canvas, { glb, onKeyClick }) {
+export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -132,11 +133,12 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     }
 
     const camera = new THREE.PerspectiveCamera(35, 1, 0.05, size * 30);
-    camera.position.set(0, size * 1.25, size * 0.6);   // steep enough to see the LEDs between the key rows
+    // steep enough to see the LEDs between the key rows; starts at the old maximum zoom-out distance
+    camera.position.set(0, 1.25, 0.6).setLength(size * 2.2);
     const controls = new OrbitControls(camera, canvas);
     Object.assign(controls, {
         enableDamping: true, dampingFactor: 0.1, rotateSpeed: 0.4, zoomSpeed: 0.5, enablePan: false,
-        minDistance: size * 0.8, maxDistance: size * 2.2,     // never inside the model, never lost in the distance
+        minDistance: size * 0.8, maxDistance: size * 4.4,     // never inside the model, never lost in the distance
         minPolarAngle: 0.05, maxPolarAngle: Math.PI * 0.45,   // never from below the desk
     });
 
@@ -167,6 +169,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
         controls.update();
         renderBackground();
         composer.render();
+        onFrame?.();
     }
     controls.addEventListener("change", requestRender);
     // A new tween on the same target replaces the old one (resolving it, so awaiting code never hangs).
@@ -249,10 +252,10 @@ function toColor(rgb) {
 // Desk with plant, keyboard and mouse. Simple primitives on purpose: the background is blurred to a hint anyway.
 function createBackground(deskY, deckBox, shadowTex, environment, size, renderer) {
     const bg = new THREE.Scene();
-    bg.background = new THREE.Color(0x0c0c0e);   // = --bg in general.css
+    bg.background = new THREE.Color(0x3a3a41);   // lighter than the page, so the black monitor stands out
     bg.environment = environment;
     bg.environmentIntensity = 0.35;
-    bg.fog = new THREE.Fog(bg.background, size * 4, size * 12);
+    bg.fog = new THREE.Fog(bg.background, size * 6.5, size * 15);   // starts beyond the furthest zoom, so the desk under the deck stays clear
     const sun = new THREE.DirectionalLight(0xfff1e0, 1.6);
     sun.position.set(-3, 6, 2);
     bg.add(sun, new THREE.HemisphereLight(0xdfe6ff, 0x3a2c20, 0.8));
@@ -272,20 +275,26 @@ function createBackground(deskY, deckBox, shadowTex, environment, size, renderer
     );
     shadow.position.y = deskY + 0.01;
 
-    // The deck is only ~9 x 8 cm and the camera sees ~±15 cm of desk, so the decoration sits close around it.
-    // keyboard behind the deck, slightly turned
-    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(440 * MM, 25 * MM, 135 * MM), [
-        mat(0x3a3a3f), mat(0x3a3a3f), mat(0xffffff, 0.6, keyboardTexture()), mat(0x3a3a3f), mat(0x3a3a3f), mat(0x3a3a3f),
-    ]);
-    keyboard.position.set(110 * MM, deskY + 12.5 * MM, -200 * MM);
-    keyboard.rotation.y = -0.12;
+    // Decoration in real millimetres, then scaled down so it does not dwarf the ~9 x 8 cm deck.
+    // Desk layout from the user's side (+z): monitor + plant behind the deck, keyboard + mouse in front of it.
+    // The steep start view shows only monitor and plant; keyboard and mouse appear when the model is turned.
+    const decor = new THREE.Group();
+    decor.scale.setScalar(DECOR_SCALE);
+    decor.position.y = deskY;
 
-    const mouse = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat(0x2b2b30, 0.35));
-    mouse.scale.set(32 * MM, 20 * MM, 60 * MM);
-    mouse.position.set(170 * MM, deskY, 110 * MM);
-    mouse.rotation.y = -0.3;
+    // monitor (switched off): base, neck, black screen
+    const monitor = new THREE.Group();
+    const standMat = mat(0x5a5a60, 0.4);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(220 * MM, 8 * MM, 160 * MM), standMat);
+    base.position.y = 4 * MM;
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(40 * MM, 170 * MM, 20 * MM), standMat);
+    neck.position.set(0, 90 * MM, -40 * MM);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(600 * MM, 350 * MM, 18 * MM), mat(0x050506, 0.25));
+    screen.position.set(0, 290 * MM, -20 * MM);
+    monitor.add(base, neck, screen);
+    monitor.position.set(-40 * MM, 0, -400 * MM);
 
-    // plant back left: pot, soil and a fan of stretched leaves
+    // plant next to the monitor: pot, soil and a fan of stretched leaves
     const plant = new THREE.Group();
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(60 * MM, 45 * MM, 120 * MM, 32), mat(0x6b5548, 0.7));
     pot.position.y = 60 * MM;
@@ -301,9 +310,21 @@ function createBackground(deskY, deckBox, shadowTex, environment, size, renderer
         leaf.rotation.set(0.25 + (i % 3) * 0.2, (i / 11) * Math.PI * 2, 0, "YXZ");
         plant.add(leaf);
     }
-    plant.position.set(-140 * MM, deskY, -70 * MM);
+    plant.position.set(380 * MM, 0, -380 * MM);
 
-    bg.add(desk, shadow, keyboard, mouse, plant);
+    // keyboard and mouse in front of the deck
+    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(440 * MM, 25 * MM, 135 * MM), [
+        mat(0x3a3a3f), mat(0x3a3a3f), mat(0xffffff, 0.6, keyboardTexture()), mat(0x3a3a3f), mat(0x3a3a3f), mat(0x3a3a3f),
+    ]);
+    keyboard.position.set(-40 * MM, 12.5 * MM, 280 * MM);
+    keyboard.rotation.y = 0.04;
+    const mouse = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat(0x2b2b30, 0.35));
+    mouse.scale.set(32 * MM, 20 * MM, 60 * MM);
+    mouse.position.set(330 * MM, 0, 290 * MM);
+    mouse.rotation.y = -0.2;
+
+    decor.add(monitor, plant, keyboard, mouse);
+    bg.add(desk, shadow, decor);
     return bg;
 }
 

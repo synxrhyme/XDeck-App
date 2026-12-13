@@ -56,9 +56,13 @@ const keySelects = [1, 2, 3, 4, 5].map(() => {
 // let the shell's 200 ms fade-in finish and the spinner paint first: reading + parsing the GLB blocks the main thread
 await new Promise((r) => setTimeout(r, 300));
 const glbFile = fs.readFileSync(path.join(here, "xdeck.glb"));
+// FPS of the 3D view; renders only happen on movement, so an idle view correctly shows 0.
+let frames = 0;
+setInterval(() => { $("fps").textContent = `${frames} FPS`; frames = 0; }, 1000);
 const scene = await createDeckScene($("deck"), {
     glb: glbFile.buffer.slice(glbFile.byteOffset, glbFile.byteOffset + glbFile.byteLength),
     onKeyClick: openPanel,
+    onFrame: () => frames++,
 });
 
 // The first frame (incl. shader compile) runs in a later animation frame: ResizeObserver -> requestRender -> rAF.
@@ -75,6 +79,7 @@ device.onStatus(({ connected, busy }) => {
         for (let b = 1; b <= 8; b++) { scene.setLed(scene.buttonLed(b), null); }
         scene.setBackground(null);
         $("bg-color").disabled = true;
+        $("bg-color").title = lang[47];
         closePanel();
     }
 });
@@ -102,6 +107,7 @@ function applyConfig(msg) {
     }
     scene.setBackground(msg.base_color);
     $("bg-color").disabled = false;
+    $("bg-color").title = "";
     if (document.activeElement != $("bg-color")) { $("bg-color").value = toHex(msg.base_color); }
     if (selected) { fillPanel(); }
 }
