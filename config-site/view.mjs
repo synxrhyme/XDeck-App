@@ -61,7 +61,10 @@ const scene = await createDeckScene($("deck"), {
     onKeyClick: openPanel,
 });
 
-$("stage-loader").classList.add("done");   // model is loaded and rendered; spinner only covered the 3D stage
+// The first frame (incl. shader compile) runs in a later animation frame: ResizeObserver -> requestRender -> rAF.
+// Three rAFs = that frame has been drawn, so the spinner fades straight into the model instead of a black canvas.
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+$("stage-loader").classList.add("done");
 
 // ---- device ----
 device.onStatus(({ connected, busy }) => {
