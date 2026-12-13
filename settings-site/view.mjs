@@ -18,9 +18,12 @@ const always_on_top_checkbox_span = document.getElementById("toggle-span");
 const lang_select = document.getElementById("lang-select");
 const lang_select_span = document.getElementById("lang-select-span");
 
+const ui_scale_select = document.getElementById("ui-scale-select");
+
 
 always_on_top_checkbox_span.innerHTML = lang[27];
 lang_select_span.innerHTML = lang[28];
+document.getElementById("ui-scale-span").innerHTML = lang[98];
 
 
 document.getElementById("checkbox-always-on-top").addEventListener("click", () => {
@@ -49,6 +52,12 @@ lang_select.addEventListener("change", () => {
     }
 });
 
+ui_scale_select.addEventListener("change", () => {
+    main_config.ui_scale = Number(ui_scale_select.value);
+    fs.writeFileSync(main_config_path, JSON.stringify(main_config));
+    ipcRenderer.send("toMain_uiScale", main_config.ui_scale);
+});
+
 
 function updateElements() {
     if (main_config.always_on_top) {
@@ -59,6 +68,7 @@ function updateElements() {
     }
 
     lang_select.value = main_config.lang_name;
+    ui_scale_select.value = String(main_config.ui_scale ?? 1.25);
 }
 
 updateElements();

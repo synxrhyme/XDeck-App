@@ -21,6 +21,7 @@ const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang"
 const lang = fs.readFileSync(lang_path, "utf-8").split(/\r?\n/);
 
 let always_on_top = main_config.always_on_top;
+let ui_scale = main_config.ui_scale ?? 1.25;   // default 125% until the user picks something in settings
 
 let dialogWindow = null;
 let errorBox = null;
@@ -44,7 +45,7 @@ function createWindow() {
         icon: icon_path,
         // own title bar: pages draw it (.topbar), Windows only the caption buttons; same height maximized and windowed
         titleBarStyle: "hidden",
-        titleBarOverlay: { color: "#0c0c0e", symbolColor: "#9a9aa4", height: 52 },
+        titleBarOverlay: { color: "#0c0c0e", symbolColor: "#9a9aa4", height: Math.round(52 * ui_scale) },
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false,
@@ -52,6 +53,9 @@ function createWindow() {
     });
 
     win.webContents.toggleDevTools();
+
+    // zoom set here, not via webPreferences.zoomFactor: that one resets every page change to the start value
+    win.webContents.on("did-navigate", () => win.webContents.setZoomFactor(ui_scale));
 
     if (singleInstance) {
         app.on("second-instance", (event, commandLine, workingDirectory, additionalData) => {
@@ -208,6 +212,11 @@ function createWindow() {
     ipcMain.on("toMain_nameCompleteVal",                 () => { name_incomplete = false;                        });
     ipcMain.on("toMain_alwaysOnTop",                     () => { win.setAlwaysOnTop(true);                       });
     ipcMain.on("toMain_notAlwaysOnTop",                  () => { win.setAlwaysOnTop(false);                      });
+    ipcMain.on("toMain_uiScale", (event, scale) => {
+        ui_scale = scale;
+        win.webContents.setZoomFactor(scale);
+        win.setTitleBarOverlay({ height: Math.round(52 * scale) });   // caption buttons stay as tall as the scaled .topbar
+    });
     ipcMain.on("toMain_askForExit",                      () => { createCustomDialog("redirect");                 });
     ipcMain.on("toMain_askForExit_nameIncomplete",       () => { createCustomDialog("redirect-nameIncomplete");  });
     ipcMain.on("toMain_dialog-updating-xdeck",           () => { xdeck_updating = true; update_status = null; createCustomDialog("updating-xdeck"); });
