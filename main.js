@@ -42,6 +42,9 @@ function createWindow() {
         width: 1600,
         height: 1000,
         icon: icon_path,
+        // own title bar: pages draw it (.topbar), Windows only the caption buttons; same height maximized and windowed
+        titleBarStyle: "hidden",
+        titleBarOverlay: { color: "#0c0c0e", symbolColor: "#9a9aa4", height: 52 },
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false,

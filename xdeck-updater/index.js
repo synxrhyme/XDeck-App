@@ -682,7 +682,8 @@ ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
 });
 
 document.getElementById("check-for-updates").addEventListener("click", checkForUpdates);
-window.navigateTo = leavePage;   // used by the sidebar (resources/assets/shell.js)
+window.navigateTo = leavePage;
+window.canLeave = () => !updating;   // used by the sidebar (resources/assets/shell.js)
 
 setTimeout(() => {
     ipcRenderer.send("toMain_dialog-get-last-xdeck-version");

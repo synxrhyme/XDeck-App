@@ -155,9 +155,14 @@ input.switch:checked::after { transform: translateX(18px); background: #fff; }
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 20px;
+    padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 20px) 0 20px;
     border-bottom: 1px solid var(--border);
+    -webkit-app-region: drag;   /* window is frameless (titleBarOverlay), this bar moves it */
 }
+.topbar a, .topbar button { -webkit-app-region: no-drag; }
+
+/* drag strip for pages without a topbar (main menu) */
+.drag-strip { position: fixed; top: 0; left: 0; right: 0; height: 52px; -webkit-app-region: drag; }
 
 .brand {
     display: flex;
@@ -214,6 +219,21 @@ input.switch:checked::after { transform: translateX(18px); background: #fff; }
     transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .sidebar a:hover { background: var(--surface-1); color: var(--text); }
+.sidebar .quit {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 10px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sidebar .quit:hover { background: var(--surface-1); color: var(--danger); }
 .sidebar a[aria-current="page"] { background: var(--surface-2); color: var(--text); }
 .sidebar a[aria-current="page"] .icon { color: var(--accent); }
 .sidebar .spacer { flex: 1; }

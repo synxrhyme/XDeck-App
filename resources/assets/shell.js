@@ -48,7 +48,13 @@
         sidebar.innerHTML = NAV.map((n) =>
             (n.bottom ? '<span class="spacer"></span>' : "") +
             `<a href="../${n.page}/index.html"${n.page === current ? ' aria-current="page"' : ""}>${icon(n.icon)}<span>${n.text}</span></a>`
-        ).join("");
+        ).join("") +
+            `<button type="button" class="quit" id="sidebar-quit">${icon("power")}<span>${lang[5]}</span></button>`;
+
+        document.getElementById("sidebar-quit").addEventListener("click", () => {
+            if (typeof window.canLeave === "function" && !window.canLeave()) return;   // updater: never quit mid-flash
+            require("electron").ipcRenderer.send("toMain_manualClose");
+        });
     }
 
     for (const link of document.querySelectorAll(".sidebar a, a.brand")) {
