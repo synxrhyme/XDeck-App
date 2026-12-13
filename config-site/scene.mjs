@@ -20,6 +20,7 @@ const BG_LEDS = [4, 5, 6, 7];                     // background row between the 
 const GLOW_HDR = 2;        // glow brighter than white, so only the LEDs pass the bloom threshold
 const MM = 0.034;          // model units per millimetre
 const DESK_GAP = 150 * MM; // the deck floats 15 cm above the desk
+const DAMPING_PER_60FPS = 0.1;   // orbit damping as it feels at 60 fps, at any frame rate
 const DECOR_SCALE = 0.4;    // desk decoration is shrunk, real sizes dwarf the small deck
 const BG_DOWNSCALE = 8;    // background is rendered at 1/8 resolution ...
 const BG_BLUR_PASSES = 4;  // ... and blurred again, so the desk can only be guessed
@@ -137,7 +138,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
     camera.position.set(0, 1.25, 0.6).setLength(size * 2.2);
     const controls = new OrbitControls(camera, canvas);
     Object.assign(controls, {
-        enableDamping: true, dampingFactor: 0.1, rotateSpeed: 0.4, zoomSpeed: 0.5, enablePan: false,
+        enableDamping: true, rotateSpeed: 0.4, zoomSpeed: 0.5, enablePan: false,
         minDistance: size * 0.8, maxDistance: size * 4.4,     // never inside the model, never lost in the distance
         minPolarAngle: 0.05, maxPolarAngle: Math.PI * 0.45,   // never from below the desk
     });
@@ -157,8 +158,17 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
     const tweens = new Set();
     let frame = 0;
     function requestRender() { if (!frame) { frame = requestAnimationFrame(render); } }
+    // OrbitControls damps per update() call, and its pointer handlers call update() on every mouse event; with a frame
+    // rate that varies by view (background cost), orbiting then speeds up and slows down. So pointer events only request
+    // a frame, and the one real update per frame gets a damping factor scaled to the frame time.
+    const orbitUpdate = controls.update.bind(controls);
+    controls.update = () => { requestRender(); return false; };
+    let lastFrame = performance.now();
     function render() {
         frame = 0;
+        const dt = Math.min((performance.now() - lastFrame) / 1000, 1 / 30);   // after idle, count as one short frame
+        lastFrame = performance.now();
+        controls.dampingFactor = 1 - Math.pow(1 - DAMPING_PER_60FPS, dt * 60);
         const now = performance.now();
         for (const t of tweens) {
             const k = Math.min(1, (now - t.start) / t.ms);
@@ -166,7 +176,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
             if (k == 1) { tweens.delete(t); t.done(); }
         }
         if (tweens.size) { requestRender(); }
-        controls.update();
+        orbitUpdate();
         renderBackground();
         composer.render();
         onFrame?.();
