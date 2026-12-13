@@ -1,10 +1,9 @@
-const { ipcRenderer } = require('electron');
-const fs              = require("fs");
-const path            = require("path");
+const { ipcRenderer } = window.require('electron');
+const fs              = window.require("fs");
+const path            = window.require("path");
+const { fileURLToPath } = window.require("url");
 
-const ipc = ipcRenderer;
-
-const assets_path = path.join(path.dirname(__dirname), "resources", "assets");
+const assets_path = path.join(fileURLToPath(new URL(".", import.meta.url)), "..", "resources", "assets");
 
 const main_config_path = path.join(assets_path, "config.json");
 const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
@@ -12,7 +11,6 @@ const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");
 const lang = fs.readFileSync(lang_path, "utf-8").split(/\r?\n/);
 
-const headline = document.getElementById("headline");
 
 const always_on_top_checkbox = document.getElementById("checkbox-always-on-top");
 const always_on_top_checkbox_span = document.getElementById("toggle-span");
@@ -21,8 +19,6 @@ const lang_select = document.getElementById("lang-select");
 const lang_select_span = document.getElementById("lang-select-span");
 
 
-document.title = lang[0];
-headline.innerHTML = lang[2];
 always_on_top_checkbox_span.innerHTML = lang[27];
 lang_select_span.innerHTML = lang[28];
 
@@ -49,7 +45,7 @@ lang_select.addEventListener("change", () => {
         main_config.lang_name = selected_lang_name;
 
         fs.writeFileSync(main_config_path, JSON.stringify(main_config));
-        window.location.href = "./index.html";
+        location.reload();   // the whole shell re-reads the language; the router returns to this view (#settings-site)
     }
 });
 
@@ -65,4 +61,4 @@ function updateElements() {
     lang_select.value = main_config.lang_name;
 }
 
-window.onload = updateElements();
+updateElements();

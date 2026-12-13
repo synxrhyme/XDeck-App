@@ -176,7 +176,7 @@ function createWindow() {
 
     ipcMain.on("toMain_dialog-exit-redirect", () => {
         win.webContents.send("toRenderer_disconnect");
-        win.loadFile(path.join(__dirname, "config-site", "index.html"));
+        win.loadFile(path.join(__dirname, "app", "index.html"), { hash: "config-site" });
         dialogWindow.destroy();
     })
     ipcMain.on("toMain_dialog-exit-close",  () => {
@@ -190,7 +190,7 @@ function createWindow() {
 
     ipcMain.on("toMain_errorbox-close",    () => { errorBox.destroy(); })
     ipcMain.on("toMain_errorbox-redirect", () => {
-        win.loadFile(path.join(__dirname, "config-site", "index.html"));
+        win.loadFile(path.join(__dirname, "app", "index.html"), { hash: "config-site" });
         errorBox.destroy();
     })
 
@@ -223,6 +223,7 @@ function createWindow() {
     });
     win.webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) { device.stop(); } });
     ipcMain.on("toMain_device-start", () => { device.start(); });
+    ipcMain.on("toMain_device-stop",  () => { device.stop(); });    // updater view opens the port itself
     ipcMain.on("toMain_device-send",  (event, msg) => { device.send(msg); });
 
     // Button actions live only on the PC (never on the device), see vault "Aktionen-System".

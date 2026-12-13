@@ -1,11 +1,12 @@
-const { SerialPort, ReadlineParser } = require('serialport');
-const fs              = require('fs');
-const path            = require("path");
-const crypto          = require("crypto");
-const { ipcRenderer } = require("electron");
-const { spawn }       = require('child_process');
+const { SerialPort, ReadlineParser } = window.require('serialport');
+const fs              = window.require('fs');
+const path            = window.require("path");
+const crypto          = window.require("crypto");
+const { ipcRenderer } = window.require("electron");
+const { spawn }       = window.require('child_process');
+const { fileURLToPath } = window.require("url");
 
-const assets_path = path.join(path.dirname(__dirname), "resources", "assets");
+const assets_path = path.join(fileURLToPath(new URL(".", import.meta.url)), "..", "resources", "assets");
 
 const main_config_path = path.join(assets_path, "config.json");
 const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
@@ -36,9 +37,8 @@ const RECONNECT_TIMEOUT       = 60000;
 const REPLUG_HINT_DELAY       = 10000;
 const VERSION_ANSWER_TIMEOUT  = 2000;
 
-const headline = document.getElementById("headline");
 const log_line = document.getElementById("log");
-const status_log = document.getElementById("status");
+const status_log = document.getElementById("updater-status");
 const pre_version = document.getElementById("pre-version");
 const version_log = document.getElementById("version");
 const pre_newest_version = document.getElementById("pre-newest-version");
@@ -51,8 +51,6 @@ const COLOR_OK    = "var(--success)";
 const COLOR_ERROR = "var(--danger)";
 const COLOR_WAIT  = "var(--text-2)";
 
-document.title = lang[0];
-headline.innerHTML = lang[48];
 pre_version.innerHTML = lang[49];
 version_log.innerHTML = lang[50];
 pre_newest_version.innerHTML = lang[54];
@@ -316,17 +314,24 @@ function popupStatus(text, state = "progress") {
     ipcRenderer.send("toMain_update-status", { text, state });
 }
 
-function leavePage(url) {
+// ---------------------------------------------------------------- router hooks (app/router.mjs)
+
+// Shown: release the device layer's port (this page opens it itself) and start looking for the XDeck.
+export function onShow() {
+    ipcRenderer.send("toMain_device-stop");
+    scanning_active = true;
+}
+
+// Hidden: never during an update; otherwise free the port for the other views.
+export async function onHide() {
     if (updating) {
-        return;
+        return false;
     }
 
     disconnectXDeck();
     closeServer();
-
-    setTimeout(() => {
-        window.location.href = url;
-    }, 50);
+    await sleep(50);   // let the port close before the device layer reopens it
+    return true;
 }
 
 // ---------------------------------------------------------------- update server
@@ -682,8 +687,6 @@ ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
 });
 
 document.getElementById("check-for-updates").addEventListener("click", checkForUpdates);
-window.navigateTo = leavePage;
-window.canLeave = () => !updating;   // used by the sidebar (resources/assets/shell.js)
 
 setTimeout(() => {
     ipcRenderer.send("toMain_dialog-get-last-xdeck-version");

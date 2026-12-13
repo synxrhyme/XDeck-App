@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <!-- the inline import map (three.js for the config view) is allowed by its hash; recompute it when the map changes -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" />
+    <link rel="stylesheet" href="../resources/assets/css/general.css" />
+    <link rel="stylesheet" href="../resources/assets/css/loader.css" />
+    <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+    <title></title>
+  </head>
+
+  <!-- App shell: topbar and sidebar are built once; the router swaps only the view below them. -->
+  <body>
+    <div id="loader-wrapper">
+      <div id="loader"></div>
+      <div id="loader-section-left"></div>
+      <div id="loader-section-right"></div>
+    </div>
+
+    <div class="app">
+      <header class="topbar" id="topbar">
+        <a class="brand" href="../main-menu/index.html" draggable="false"><span class="brand-mark">X</span>XDeck</a>
+        <span class="crumb-sep">/</span>
+        <h1 class="page-title" id="page-title"></h1>
+      </header>
+
+      <nav class="sidebar" id="sidebar"></nav>
+
+      <div class="views" id="views"></div>
+    </div>
+
+    <script type="module" src="./router.mjs"></script>
+    <script src="../renderer.js"></script>
+  </body>
+</html>

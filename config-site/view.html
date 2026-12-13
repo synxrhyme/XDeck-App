@@ -1,0 +1,54 @@
+<p class="status" id="status" data-topbar><span class="dot"></span><span id="status-text"></span></p>
+
+<div class="workspace">
+  <section class="stage">
+    <canvas id="deck"></canvas>
+    <p class="hint" id="hint"></p>
+    <div class="bg-card">
+      <label for="bg-color" id="bg-label"></label>
+      <input type="color" id="bg-color" disabled />
+    </div>
+  </section>
+
+  <aside class="panel" id="panel" aria-hidden="true">
+    <div class="panel-head">
+      <h2 id="panel-title"></h2>
+      <button class="icon-btn" id="panel-close" data-icon="x"></button>
+    </div>
+
+    <label class="label" for="name-input" id="name-label"></label>
+    <div class="name-row">
+      <input type="text" id="name-input" maxlength="20" spellcheck="false" />
+      <span id="name-left"></span>
+    </div>
+
+    <div class="colors">
+      <label class="color-field"><span id="base-label"></span><input type="color" id="base-color" /></label>
+      <label class="color-field"><span id="fade-label"></span><input type="color" id="fade-color" /></label>
+    </div>
+
+    <p class="label" id="mode-label"></p>
+    <div class="segmented" role="group" aria-labelledby="mode-label">
+      <button id="mode-tap" aria-pressed="false"></button>
+      <button id="mode-hold" aria-pressed="false"></button>
+    </div>
+
+    <label class="label" for="action-type" id="action-label"></label>
+    <select id="action-type"></select>
+
+    <div id="action-keybind">
+      <p class="label" id="keys-label"></p>
+      <div class="key-selects"></div>
+    </div>
+
+    <div id="action-path">
+      <div class="path-row">
+        <input type="text" id="action-value" spellcheck="false" />
+        <button class="small-btn" id="action-browse"></button>
+      </div>
+      <p class="note" id="action-note"></p>
+    </div>
+
+    <p class="save-state" id="save-state"></p>
+  </aside>
+</div>

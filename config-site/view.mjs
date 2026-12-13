@@ -30,8 +30,6 @@ const pressed = {};
 const actions = await actionStore.load();   // { "1": { type, value, keys } }, PC side only
 
 // ---- static texts ----
-document.title = lang[0];
-$("title").textContent = lang[3];
 $("hint").textContent = lang[91];
 $("bg-label").textContent = lang[88];
 $("name-label").textContent = lang[20];
@@ -82,6 +80,10 @@ device.onMessage((msg) => {
 });
 
 device.start();
+
+// Router hooks (app/router.mjs). The updater releases the port, so take it back whenever this view shows again.
+let shownOnce = false;
+export function onShow() { if (shownOnce) { device.start(); } shownOnce = true; }
 
 function btnConfig(b) { return config && config["btn" + b]; }
 
@@ -252,6 +254,7 @@ function flashHint(text) {
 
 // ---- keyboard: 1-8 picks a key (same dip animation), Esc closes the panel ----
 document.addEventListener("keydown", (e) => {
+    if ($("deck").closest(".view").hidden) { return; }   // view kept alive but not shown
     if (e.key == "Escape") { closePanel(); return; }
     if (e.target.closest("input, select, textarea")) { return; }
     if (e.key >= "1" && e.key <= "8") { scene.clickKey(Number(e.key)); }
