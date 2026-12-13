@@ -67,6 +67,8 @@ setInterval(() => { $("fps").textContent = `${frames} FPS`; frames = 0; }, 1000)
 const scene = await createDeckScene($("deck"), {
     glb: glbFile.buffer.slice(glbFile.byteOffset, glbFile.byteOffset + glbFile.byteLength),
     onKeyClick: openPanel,
+    // mouse press on a key lights it like the device does (fade colour while held)
+    onKeyPress: (b, down) => { const c = btnConfig(b); if (c) { scene.setLed(scene.buttonLed(b), down || pressed[b] ? c.fade_color : c.base_color); } },
     onFrame: () => frames++,
 });
 
@@ -190,6 +192,7 @@ function openPanel(b) {
     if (!config) { flashHint(lang[47]); return; }
     if (selected == b) { return; }   // already open: the click only plays the dip animation
     selected = b;
+    scene.setSelected(b);
     fillPanel();
     $("panel").classList.add("open");
     $("panel").setAttribute("aria-hidden", "false");
@@ -199,8 +202,8 @@ function openPanel(b) {
 function closePanel() {
     // commit a field that is still being edited while `selected` is set, and don't leave focus in the hidden panel
     if ($("panel").contains(document.activeElement)) { document.activeElement.blur(); }
-    if (selected) { const c = btnConfig(selected); if (c) { scene.setLed(scene.buttonLed(selected), pressed[selected] ? c.fade_color : c.base_color); } }
     selected = null;
+    scene.setSelected(null);
     $("panel").classList.remove("open");
     $("panel").setAttribute("aria-hidden", "true");
 }
@@ -240,16 +243,12 @@ $("name-input").addEventListener("keydown", (e) => { if (e.key == "Enter") { e.t
 
 for (const field of ["base", "fade"]) {
     const input = $(field + "-color");
-    // while picking, the model shows the colour being edited (the fade colour too, which normally only shows on press)
+    // the model shows a new base colour live; the fade colour only shows while the key is pressed
     input.addEventListener("input", () => {
         const b = selected, rgb = toRgb(input.value);
         btnConfig(b)[field + "_color"] = rgb;
-        scene.setLed(scene.buttonLed(b), rgb);
+        if (field == "base" && !pressed[b]) { scene.setLed(scene.buttonLed(b), rgb); }
         sendThrottled("btn" + b + field, { type: "update-btn" + b, [field + "_color"]: rgb });
-    });
-    input.addEventListener("change", () => {
-        const c = btnConfig(selected);
-        scene.setLed(scene.buttonLed(selected), pressed[selected] ? c.fade_color : c.base_color);
     });
 }
 

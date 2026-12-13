@@ -1,4 +1,4 @@
-// 3D model of the XDeck: click a key (raycast) -> key dips -> onKeyClick(btn). LEDs mirror the device.
+// 3D model of the XDeck: press a key (raycast) -> key goes down until release -> onKeyClick(btn). LEDs mirror the device.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -11,6 +11,9 @@ import { HorizontalBlurShader } from "three/addons/shaders/HorizontalBlurShader.
 import { VerticalBlurShader } from "three/addons/shaders/VerticalBlurShader.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { TexturePass } from "three/addons/postprocessing/TexturePass.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
 const KEY_TRAVEL = 0.1;    // model units; the model is in mm * 0.034, so ~3 mm
 const CLICK_MS = 80;       // down, then the same back up
@@ -25,7 +28,7 @@ const DECOR_SCALE = 0.4;    // desk decoration is shrunk, real sizes dwarf the s
 const BG_DOWNSCALE = 8;    // background is rendered at 1/8 resolution ...
 const BG_BLUR_PASSES = 4;  // ... and blurred again, so the desk can only be guessed
 
-export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
+export async function createDeckScene(canvas, { glb, onKeyClick, onKeyPress, onFrame }) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -56,6 +59,12 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
     // The GLB materials are placeholders (plain white, metallic): dark plastic case and light keycaps, so the LEDs carry the colour.
     const plastic = new THREE.MeshStandardMaterial({ color: 0x1c1c20, roughness: 0.55, metalness: 0 });
     const keycapMat = new THREE.MeshStandardMaterial({ color: 0xb4b4ba, roughness: 0.45, metalness: 0 });
+    // Real switches (brown MX): clear top housing, brown stem showing through, opaque beige-grey bottom housing.
+    const switchBottomMat = new THREE.MeshStandardMaterial({ color: 0xa09e99, roughness: 0.6, metalness: 0 });
+    // cheap acrylic, not solid glass: thin and milky. Low roughness + no thickness: rough/thick transmission samples blurred,
+    // offset mips of the screen and smears the bright keycap into the housing as a pixelated white patch.
+    const switchTopMat = new THREE.MeshPhysicalMaterial({ color: 0xeef1f4, metalness: 0, roughness: 0.06, transmission: 0.85, ior: 1.49, thickness: 0, specularIntensity: 0.5 });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4f3420, roughness: 0.55, metalness: 0 });
     model.traverse((o) => {
         if (o.isMesh && /^Stream[ _]Deck[ _]Case/.test(o.name)) { o.material = plastic; }
         else if (o.isMesh && o.name.startsWith("Keycap")) { o.material = keycapMat; }
@@ -77,12 +86,32 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
         o.userData.btn = sw.btn;
         keys[sw.btn] = { mesh: o, baseY: o.position.y, press: 0, x: c.x, z: c.z, tween: null, switchNode: sw.node };
     });
-    // The switch stem (topmost part of each switch) rides along with its keycap, otherwise it pokes through the cap when pressed.
+    // Switch parts from top to bottom: stem, top housing, bottom housing, pins. The stem rides along with its keycap,
+    // otherwise it pokes through the cap when pressed.
     const top = (m) => new THREE.Box3().setFromObject(m).max.y;
     for (const k of Object.values(keys)) {
-        let stem = null;
-        k.switchNode.traverse((m) => { if (m.isMesh && (!stem || top(m) > top(stem))) { stem = m; } });
+        const parts = [];
+        k.switchNode.traverse((m) => { if (m.isMesh) { parts.push(m); } });
+        parts.sort((a, b) => top(b) - top(a));
+        const [stem, housingTop, ...rest] = parts;
+        stem.material = stemMat;
+        // The GLB stem is only the cross; the real brown stem body reaches down inside the clear housing (switch-local units, -z = up).
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.0075, 0.0065, 0.0055), stemMat);
+        body.position.set(0, -0.001, -0.00375);
+        stem.add(body);
+        housingTop.material = switchTopMat;
+        rest.forEach((m) => { m.material = switchBottomMat; });
         k.mesh.attach(stem);
+    }
+    // Black X on the keycap being edited: half the cap's width, rides along with the key. LineMaterial: width in screen pixels.
+    const markMat = new LineMaterial({ color: 0x000000, linewidth: 5 });
+    for (const k of Object.values(keys)) {
+        const box = new THREE.Box3().setFromObject(k.mesh), c = box.getCenter(new THREE.Vector3());
+        const h = (box.max.x - box.min.x) / 4, y = box.max.y + 0.005;
+        const geo = new LineSegmentsGeometry().setPositions([c.x - h, y, c.z - h, c.x + h, y, c.z + h, c.x - h, y, c.z + h, c.x + h, y, c.z - h]);
+        k.mark = new LineSegments2(geo, markMat);
+        k.mark.visible = false;
+        k.mesh.attach(k.mark);
     }
     console.assert(Object.keys(keys).length == 8, "xdeck.glb: expected 8 keycaps mapped to Switch 1-8", Object.keys(keys));
 
@@ -223,13 +252,24 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
         raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
         return raycaster.intersectObjects(keyMeshes, false)[0]?.object.userData.btn;
     }
+    // Mouse = real key: down on press, up on release (so the LED fade can be watched); the panel opens after release.
     let down = null;
-    canvas.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, btn: pick(e) }; });
-    canvas.addEventListener("pointerup", (e) => {
-        // a drag is orbiting, not a click
-        if (down && down.btn && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && pick(e) == down.btn) { clickKey(down.btn); }
-        down = null;
+    canvas.addEventListener("pointerdown", (e) => {
+        down = { x: e.clientX, y: e.clientY, btn: pick(e) };
+        if (down.btn) { moveKey(down.btn, 1, CLICK_MS); onKeyPress?.(down.btn, true); }
     });
+    async function release(e) {
+        if (!down) { return; }
+        const { btn, x, y } = down;
+        down = null;
+        if (!btn) { return; }
+        onKeyPress?.(btn, false);
+        await moveKey(btn, 0, CLICK_MS);
+        // a drag is orbiting, not a click
+        if (e.type == "pointerup" && Math.hypot(e.clientX - x, e.clientY - y) < 5 && pick(e) == btn) { onKeyClick(btn); }
+    }
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
     canvas.addEventListener("pointermove", (e) => { if (!e.buttons) { canvas.style.cursor = pick(e) ? "pointer" : ""; } });
 
     new ResizeObserver(() => {
@@ -237,6 +277,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
         if (!w || !h) { return; }
         renderer.setSize(w, h, false);
         composer.setSize(w, h);
+        markMat.resolution.set(w, h);
         const pr = renderer.getPixelRatio();
         bgTargets.forEach((t) => t.setSize(Math.ceil(w * pr / BG_DOWNSCALE), Math.ceil(h * pr / BG_DOWNSCALE)));
         camera.aspect = w / h;
@@ -252,6 +293,8 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
         setLed: (index, rgb) => fadeLed(index, toColor(rgb)),
         setBackground: (rgb) => BG_LEDS.forEach((i) => fadeLed(i, toColor(rgb))),
         buttonLed: (btn) => BUTTON_LEDS[btn - 1],
+        // X on the selected key (null: none)
+        setSelected: (btn) => { Object.entries(keys).forEach(([b, k]) => { k.mark.visible = b == btn; }); requestRender(); },
         // Live press from the device: the key goes down and stays down while held.
         setKeyDown: (btn, isDown) => moveKey(btn, isDown ? 1 : 0, CLICK_MS),
     };
