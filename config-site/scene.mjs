@@ -41,7 +41,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     let caseTop = null;
     model.traverse((o) => {
         const m = /^Switch[ _](\d)$/.exec(o.name);
-        if (m) { switches.push({ btn: +m[1], pos: o.getWorldPosition(new THREE.Vector3()) }); }
+        if (m) { switches.push({ btn: +m[1], node: o, pos: o.getWorldPosition(new THREE.Vector3()) }); }
         if (o.isMesh && /^Stream[ _]Deck[ _]Case[ _]Oben/.test(o.name)) { caseTop = o; }
     });
     // The GLB materials are placeholders (plain white, metallic): dark plastic case and light keycaps, so the LEDs carry the colour.
@@ -57,8 +57,15 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
         const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
         const sw = switches.reduce((a, b) => (Math.hypot(a.pos.x - c.x, a.pos.z - c.z) < Math.hypot(b.pos.x - c.x, b.pos.z - c.z) ? a : b));
         o.userData.btn = sw.btn;
-        keys[sw.btn] = { mesh: o, baseY: o.position.y, press: 0, x: c.x, z: c.z, tween: null };
+        keys[sw.btn] = { mesh: o, baseY: o.position.y, press: 0, x: c.x, z: c.z, tween: null, switchNode: sw.node };
     });
+    // The switch stem (topmost part of each switch) rides along with its keycap, otherwise it pokes through the cap when pressed.
+    const top = (m) => new THREE.Box3().setFromObject(m).max.y;
+    for (const k of Object.values(keys)) {
+        let stem = null;
+        k.switchNode.traverse((m) => { if (m.isMesh && (!stem || top(m) > top(stem))) { stem = m; } });
+        k.mesh.attach(stem);
+    }
     console.assert(Object.keys(keys).length == 8, "xdeck.glb: expected 8 keycaps mapped to Switch 1-8", Object.keys(keys));
 
     // LEDs sit under the plastic top: a soft additive glow on the surface plus a small point light for spill.
