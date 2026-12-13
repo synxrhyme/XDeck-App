@@ -12,9 +12,7 @@ const lang = fs.readFileSync(lang_path, "utf-8").split(/\r?\n/);
 const headline = document.getElementById("headline");
 
 const copyright_text = document.getElementById("copyright");
-const back_span = document.getElementById("back-span");
 
 document.title = lang[0];
 headline.innerHTML = lang[4];
 
-back_span.innerHTML = lang[6]

@@ -2,64 +2,52 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="../resources/assets/css/fontawesome-all.css" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'" />
     <link rel="stylesheet" href="../resources/assets/css/general.css" />
     <link rel="stylesheet" href="../resources/assets/css/loader.css" />
     <link rel="stylesheet" href="./style.css" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; connect-src 'self' ws: wss:"
-    />
-    <meta
-      http-equiv="X-Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; connect-src 'self' ws: wss:"
-    />
     <title></title>
   </head>
 
-  <div id="loader-wrapper">
-    <div id="loader"></div>
-    <div id="loader-section-left"></div>
-    <div id="loader-section-right"></div>
-  </div>
-
   <body>
-    <header>
-      <p id="headline"></p>
-    </header>
+    <div id="loader-wrapper">
+      <div id="loader"></div>
+      <div id="loader-section-left"></div>
+      <div id="loader-section-right"></div>
+    </div>
 
-    <main>
-      <div class="log-div">
-        <p class="text" id="log"></p>
-        <p class="text" id="status"></p>
-      </div>
+    <div class="app">
+      <header class="topbar">
+        <span id="brand"></span><span class="crumb-sep">/</span><h1 class="page-title" id="headline"></h1>
+        <p class="status"><span id="status"></span></p>
+      </header>
 
-      <div class="menu" tabindex="-1">
-        <div class="current-version-div">
-          <p class="text" id="pre-version"></p>
-          <p class="text" id="version"></p>
+      <nav class="sidebar" id="sidebar"></nav>
+
+      <main class="content">
+        <section class="card">
+          <div class="row">
+            <span class="row-label" id="pre-version"></span>
+            <span class="row-value" id="version"></span>
+          </div>
+          <div class="row">
+            <span class="row-label" id="pre-newest-version"></span>
+            <span class="row-value" id="newest-version"></span>
+          </div>
+          <div class="row">
+            <span class="row-label" id="pre-connection-status"></span>
+            <span class="row-value" id="connection-status"></span>
+          </div>
+        </section>
+
+        <div class="actions">
+          <button class="btn primary" id="check-for-updates"><span id="update-check-span"></span></button>
+          <p class="log" id="log"></p>
         </div>
+      </main>
+    </div>
 
-        <div class="newest-version-div">
-          <p class="text" id="pre-newest-version"></p>
-          <p class="text" id="newest-version"></p>
-        </div>
-
-        <button class="btn" id="check-for-updates">
-          <span class="text" id="update-check-span"></span>
-        </button>
-
-        <div class="connection-status-div">
-          <span class="text" id="pre-connection-status"></span>
-          <span class="text" id="connection-status"></span>
-        </div>
-      </div>
-
-      <button class="back-btn" id="back-btn">
-        <span id="back-span"></span>
-      </button>
-    </main>
-
+    <script src="../resources/assets/shell.js"></script>
     <script src="./index.js"></script>
     <script src="../renderer.js"></script>
   </body>

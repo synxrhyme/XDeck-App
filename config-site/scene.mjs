@@ -21,7 +21,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0e0e0e);
+    scene.background = new THREE.Color(0x0c0c0e);   // = --bg in general.css
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.35;
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);

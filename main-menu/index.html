@@ -2,61 +2,45 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="../resources/assets/css/fontawesome-all.css" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'" />
     <link rel="stylesheet" href="../resources/assets/css/general.css" />
     <link rel="stylesheet" href="../resources/assets/css/loader.css" />
     <link rel="stylesheet" href="./style.css" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'"
-    />
-    <meta
-      http-equiv="X-Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'"
-    />
     <title></title>
   </head>
 
-  <body>    
-    <header>
-      <p id="headline"></p>
-    </header>
+  <body>
+    <div id="loader-wrapper">
+      <div id="loader"></div>
+      <div id="loader-section-left"></div>
+      <div id="loader-section-right"></div>
+    </div>
 
-    <main>
-      <div id="loader-wrapper">
-        <div id="loader"></div>
-        <div id="loader-section-left"></div>
-        <div id="loader-section-right"></div>
+    <main class="start">
+      <div class="logo">
+        <span class="brand-mark">X</span>
+        <h1 id="headline"></h1>
       </div>
 
-      <div class="menu" tabindex="-1">
-        <a class="button-a" href="../settings-site/index.html" draggable="false" tabindex="-1">
-          <button class="btn" id="settings">
-            <span id="settings-span"></span>
-          </button>
+      <nav class="start-menu">
+        <a class="start-item" href="../config-site/index.html" draggable="false" data-icon="keys">
+          <span id="configure-span"></span><span class="chev" data-icon="chevron" data-icon-end="1"></span>
         </a>
-        <a class="button-a" href="../config-site/index.html" draggable="false" tabindex="-1">
-          <button class="btn" id="configure">
-            <span id="configure-span"></span>
-          </button>
+        <a class="start-item" href="../xdeck-updater/index.html" draggable="false" data-icon="download">
+          <span id="updater-span"></span><span class="chev" data-icon="chevron" data-icon-end="1"></span>
         </a>
-        <a class="button-a" href="../copyright-site/index.html" draggable="false" tabindex="-1">
-          <button class="btn" id="copyright">
-            <span id="copyright-span"></span>
-          </button>
+        <a class="start-item" href="../settings-site/index.html" draggable="false" data-icon="settings">
+          <span id="settings-span"></span><span class="chev" data-icon="chevron" data-icon-end="1"></span>
         </a>
-        <a class="button-a" href="../xdeck-updater/index.html" draggable="false" tabindex="-1">
-          <button class="btn" id="updater">
-            <span id="updater-span"></span>
-          </button>
+        <a class="start-item" href="../copyright-site/index.html" draggable="false" data-icon="info">
+          <span id="copyright-span"></span><span class="chev" data-icon="chevron" data-icon-end="1"></span>
         </a>
+      </nav>
 
-        <button class="back-btn" class="back-btn-a" id="exit-btn" tabindex="-1">
-          <span id="exit-span"></span>
-        </button>
-      </div>
+      <button class="btn exit" id="exit-btn" data-icon="power"><span id="exit-span"></span></button>
     </main>
 
+    <script src="../resources/assets/shell.js"></script>
     <script src="./index.js"></script>
     <script src="../renderer.js"></script>
   </body>

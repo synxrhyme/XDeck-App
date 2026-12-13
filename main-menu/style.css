@@ -1,48 +1,34 @@
-.warning {
-    font-family: "Xirod Regular";
-    letter-spacing: 0.5px;
-    word-spacing: 3px;
-    font-size: 13px;
-    font-weight: 1000;
-    background: linear-gradient(to right, rgba(2, 170, 176, 0.6), rgba(0, 205, 172, 0.6));
-
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-
-.menu {
+.start {
     display: flex;
-    justify-content: center;
-    align-items: center;
-
     flex-direction: column;
-    margin-top: 65px;
-
-    width: 40%;
-
-    padding-top: 20px;
-    padding-bottom: 20px;
-
-    border: var(--menu_border);
-    border-radius: 20px;
-
-    background-color: var(--menu_bg);
-}
-
-.button-a {
-    display: flex;
-    justify-content: center;
     align-items: center;
+    justify-content: center;
+    gap: 28px;
+    height: 100vh;
+}
 
+.logo { display: flex; align-items: center; gap: 14px; }
+.logo .brand-mark { width: 40px; height: 40px; font-family: var(--font-head); font-size: 22px; font-weight: 600; border-radius: var(--radius); }
+#headline { font-size: 32px; letter-spacing: 0.5px; }
+
+.start-menu { display: flex; flex-direction: column; gap: 8px; width: 320px; }
+
+.start-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 48px;
+    padding: 0 14px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
     text-decoration: none;
-
-    width: 100%;
-    height: 100%
+    transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
+.start-item:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.start-item > .icon { color: var(--accent); }
+.start-item .chev { margin-left: auto; display: flex; color: var(--text-3); }
 
-#exit-btn {
-    width: 80%;
-
-    margin-top: 40px;
-    margin-bottom: 15px;
-}
+.exit { background: transparent; border-color: transparent; color: var(--text-2); }
+.exit:hover { background: var(--surface-1); color: var(--danger); }

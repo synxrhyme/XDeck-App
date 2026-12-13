@@ -18,12 +18,13 @@
       <div id="loader-section-right"></div>
     </div>
 
-    <div class="page">
+    <div class="app">
       <header class="topbar">
-        <button class="back-btn" id="back-button"><span id="back-span"></span></button>
-        <h1 id="title"></h1>
+        <span id="brand"></span><span class="crumb-sep">/</span><h1 class="page-title" id="title"></h1>
         <p class="status" id="status"><span class="dot"></span><span id="status-text"></span></p>
       </header>
+
+      <nav class="sidebar" id="sidebar"></nav>
 
       <main class="workspace">
         <section class="stage">
@@ -38,7 +39,7 @@
         <aside class="panel" id="panel" aria-hidden="true">
           <div class="panel-head">
             <h2 id="panel-title"></h2>
-            <button class="icon-btn" id="panel-close">&times;</button>
+            <button class="icon-btn" id="panel-close" data-icon="x"></button>
           </div>
 
           <label class="label" for="name-input" id="name-label"></label>
@@ -79,6 +80,7 @@
       </main>
     </div>
 
+    <script src="../resources/assets/shell.js"></script>
     <script type="module" src="./index.mjs"></script>
     <script src="../renderer.js"></script>
   </body>

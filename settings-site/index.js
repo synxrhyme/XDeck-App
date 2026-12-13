@@ -20,14 +20,12 @@ const always_on_top_checkbox_span = document.getElementById("toggle-span");
 const lang_select = document.getElementById("lang-select");
 const lang_select_span = document.getElementById("lang-select-span");
 
-const back_span = document.getElementById("back-span");
 
 document.title = lang[0];
 headline.innerHTML = lang[2];
 always_on_top_checkbox_span.innerHTML = lang[27];
 lang_select_span.innerHTML = lang[28];
 
-back_span.innerHTML = lang[6];
 
 document.getElementById("checkbox-always-on-top").addEventListener("click", () => {
     if (always_on_top_checkbox.checked) {
@@ -55,9 +53,6 @@ lang_select.addEventListener("change", () => {
     }
 });
 
-document.getElementById("back-button").addEventListener("click", () => {
-    window.location.href = "../main-menu/index.html";
-});
 
 function updateElements() {
     if (main_config.always_on_top) {

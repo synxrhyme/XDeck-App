@@ -46,11 +46,10 @@ const newest_version_log = document.getElementById("newest-version");
 const update_check_span = document.getElementById("update-check-span");
 const pre_connection_status_log = document.getElementById("pre-connection-status");
 const connection_status_log = document.getElementById("connection-status");
-const back_span = document.getElementById("back-span");
 
-const COLOR_OK    = "rgb(50, 205, 50)";
-const COLOR_ERROR = "rgb(255, 90, 0)";
-const COLOR_WAIT  = "rgb(40, 230, 255)";
+const COLOR_OK    = "var(--success)";
+const COLOR_ERROR = "var(--danger)";
+const COLOR_WAIT  = "var(--text-2)";
 
 document.title = lang[0];
 headline.innerHTML = lang[48];
@@ -59,7 +58,6 @@ version_log.innerHTML = lang[50];
 pre_newest_version.innerHTML = lang[54];
 newest_version_log.innerHTML = lang[50];
 update_check_span.innerHTML = lang[51];
-back_span.innerHTML = lang[6];
 
 class UpdateError extends Error {}
 
@@ -279,7 +277,7 @@ function setStatusError() {
 }
 
 function setStatusNotConnected() {
-    status_log.style.color = "rgb(255, 230, 0)";
+    status_log.style.color = "";
     status_log.innerHTML = lang[9];
 }
 
@@ -304,7 +302,7 @@ function setButtonBusy(busy) {
     }
 
     let dots = 0;
-    update_check_span.style.color = "lightblue";
+    
     update_check_span.innerHTML = lang[55];
 
     loading_interval = setInterval(() => {
@@ -318,7 +316,7 @@ function popupStatus(text, state = "progress") {
     ipcRenderer.send("toMain_update-status", { text, state });
 }
 
-function returnToMainMenu() {
+function leavePage(url) {
     if (updating) {
         return;
     }
@@ -327,7 +325,7 @@ function returnToMainMenu() {
     closeServer();
 
     setTimeout(() => {
-        window.location.href = "../main-menu/index.html";
+        window.location.href = url;
     }, 50);
 }
 
@@ -684,7 +682,7 @@ ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
 });
 
 document.getElementById("check-for-updates").addEventListener("click", checkForUpdates);
-document.getElementById("back-btn").addEventListener("click", returnToMainMenu);
+window.navigateTo = leavePage;   // used by the sidebar (resources/assets/shell.js)
 
 setTimeout(() => {
     ipcRenderer.send("toMain_dialog-get-last-xdeck-version");

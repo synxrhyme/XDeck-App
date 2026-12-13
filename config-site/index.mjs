@@ -32,7 +32,6 @@ const actions = await actionStore.load();   // { "1": { type, value, keys } }, P
 // ---- static texts ----
 document.title = lang[0];
 $("title").textContent = lang[3];
-$("back-span").innerHTML = lang[6];
 $("hint").textContent = lang[91];
 $("bg-label").textContent = lang[88];
 $("name-label").textContent = lang[20];
@@ -258,7 +257,6 @@ document.addEventListener("keydown", (e) => {
     if (e.key >= "1" && e.key <= "8") { scene.clickKey(Number(e.key)); }
 });
 
-$("back-button").addEventListener("click", () => { window.location.href = "../main-menu/index.html"; });
 
 // ---- helpers ----
 function toHex(rgb) {
