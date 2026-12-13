@@ -90,7 +90,8 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
         minPolarAngle: 0.05, maxPolarAngle: Math.PI * 0.45,   // never from below the desk
     });
 
-    const composer = new EffectComposer(renderer);
+    // The composer renders off-screen, where the canvas' `antialias` does not apply: give its target 4x MSAA explicitly.
+    const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.8, 0.5, 0.95);
     composer.addPass(bloom);
