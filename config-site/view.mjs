@@ -24,13 +24,18 @@ const SEND_EVERY_MS = 150;   // shortcut: colour drags write the device NVS ~7x/
 
 const $ = (id) => document.getElementById(id);
 
-let config = null;     // last "config" message from the device
+let config = null;     // last "config" message from the device (or the demo config)
 let selected = null;   // button being edited (1-8)
 const pressed = {};
-const actions = await actionStore.load();   // { "1": { type, value, keys } }, PC side only
+const savedActions = await actionStore.load();   // { "1": { type, value, keys } }, PC side only
+let actions = savedActions;
+// Demo: debug the editor without an XDeck. Nothing is sent or saved, leaving it throws all changes away.
+let demo = false;
+let lastStatus = { connected: false, busy: false };
 
 // ---- static texts ----
 $("hint").textContent = lang[91];
+$("demo-btn").textContent = lang[99];
 $("bg-label").textContent = lang[88];
 $("name-label").textContent = lang[20];
 $("base-label").textContent = lang[21];
@@ -71,20 +76,29 @@ await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() =>
 $("stage-loader").classList.add("done");
 
 // ---- device ----
-device.onStatus(({ connected, busy }) => {
-    $("status").dataset.state = connected ? "ok" : busy ? "error" : "off";
-    $("status-text").innerHTML = lang[7] + lang[connected ? 11 : busy ? 10 : 9];
-    if (!connected) {
-        config = null;
-        for (let b = 1; b <= 8; b++) { scene.setLed(scene.buttonLed(b), null); }
-        scene.setBackground(null);
-        $("bg-color").disabled = true;
-        $("bg-color").title = lang[47];
-        closePanel();
-    }
+function showStatus() {
+    const { connected, busy } = lastStatus;
+    $("status").dataset.state = demo ? "ok" : connected ? "ok" : busy ? "error" : "off";
+    $("status-text").innerHTML = lang[7] + (demo ? lang[101] : lang[connected ? 11 : busy ? 10 : 9]);
+}
+
+function clearDeck() {
+    config = null;
+    for (let b = 1; b <= 8; b++) { pressed[b] = false; scene.setKeyDown(b, false); scene.setLed(scene.buttonLed(b), null); }
+    scene.setBackground(null);
+    $("bg-color").disabled = true;
+    $("bg-color").title = lang[47];
+    closePanel();
+}
+
+device.onStatus((status) => {
+    lastStatus = status;
+    showStatus();
+    if (!status.connected && !demo) { clearDeck(); }
 });
 
 device.onMessage((msg) => {
+    if (demo) { return; }   // the real device's config/events must not mix into the demo
     if (msg.type == "config") { applyConfig(msg); }
     else if (msg.type == "event") { onDeviceEvent(+msg.btn, msg.event == "press"); }
     else if (msg.type == "ack") { showSaveState(msg.ok !== false); }
@@ -96,6 +110,35 @@ device.start();
 // Router hooks (app/router.mjs). The updater releases the port, so take it back whenever this view shows again.
 let shownOnce = false;
 export function onShow() { if (shownOnce) { device.start(); } shownOnce = true; }
+
+// ---- demo mode ----
+const WHITE = { r: 255, g: 255, b: 255 };
+function demoConfig() {
+    const msg = { type: "config", base_color: { ...WHITE } };
+    for (let b = 1; b <= 8; b++) {
+        msg["btn" + b] = { name: "", repeating: false, base_color: { ...WHITE }, fade_color: { ...WHITE },
+            keys: { key1: 0, key2: 0, key3: 0, key4: 0, key5: 0 } };
+    }
+    return msg;
+}
+
+$("demo-btn").addEventListener("click", () => {
+    clearDeck();   // before switching: an edit committed on close still goes to the side it was made on
+    demo = !demo;
+    $("demo-btn").textContent = lang[demo ? 100 : 99];
+    $("demo-btn").classList.toggle("primary", demo);
+    if (demo) {
+        actions = {};
+        applyConfig(demoConfig());
+    } else {
+        actions = savedActions;
+        device.start();   // if the XDeck is connected, this asks it for its config again
+    }
+    showStatus();
+});
+
+function send(msg) { if (!demo) { device.send(msg); } }
+function saveActions() { if (!demo) { actionStore.save(actions); } }
 
 function btnConfig(b) { return config && config["btn" + b]; }
 
@@ -125,13 +168,13 @@ const lastSent = {}, timers = {};
 function sendThrottled(key, msg) {
     clearTimeout(timers[key]);
     const wait = SEND_EVERY_MS - (Date.now() - (lastSent[key] || 0));
-    const go = () => { lastSent[key] = Date.now(); device.send(msg); };
+    const go = () => { lastSent[key] = Date.now(); send(msg); };
     if (wait <= 0) { go(); } else { timers[key] = setTimeout(go, wait); }
 }
 
 function updateButton(b, fields) {
     Object.assign(btnConfig(b), fields);
-    device.send({ type: "update-btn" + b, ...fields });
+    send({ type: "update-btn" + b, ...fields });
 }
 
 // ---- background ----
@@ -145,6 +188,7 @@ $("bg-color").addEventListener("input", (e) => {
 // ---- editor panel ----
 function openPanel(b) {
     if (!config) { flashHint(lang[47]); return; }
+    if (selected == b) { return; }   // already open: the click only plays the dip animation
     selected = b;
     fillPanel();
     $("panel").classList.add("open");
@@ -153,6 +197,8 @@ function openPanel(b) {
 }
 
 function closePanel() {
+    // commit a field that is still being edited while `selected` is set, and don't leave focus in the hidden panel
+    if ($("panel").contains(document.activeElement)) { document.activeElement.blur(); }
     if (selected) { const c = btnConfig(selected); if (c) { scene.setLed(scene.buttonLed(selected), pressed[selected] ? c.fade_color : c.base_color); } }
     selected = null;
     $("panel").classList.remove("open");
@@ -229,13 +275,13 @@ $("action-type").addEventListener("change", (e) => {
     } else {
         actions[b] = { ...before, type, value: "" };
     }
-    actionStore.save(actions);
+    saveActions();
     fillPanel();
 });
 
 $("action-value").addEventListener("change", (e) => {
     actions[selected] = { ...actionOf(selected), value: e.target.value.trim() };
-    actionStore.save(actions);
+    saveActions();
 });
 
 $("action-browse").addEventListener("click", async () => {
@@ -243,7 +289,7 @@ $("action-browse").addEventListener("click", async () => {
     const file = await actionStore.pickFile(a.type);
     if (!file || selected != b) { return; }
     actions[b] = { ...a, value: file };
-    actionStore.save(actions);
+    saveActions();
     fillPanel();
 });
 

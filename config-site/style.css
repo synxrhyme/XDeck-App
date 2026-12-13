@@ -68,6 +68,12 @@
 }
 .bg-card input[type="color"] { width: 44px; height: 28px; }
 
+.demo-btn {
+    position: absolute;
+    right: 20px;
+    bottom: 20px;
+}
+
 .fps {
     position: absolute;
     top: 16px;

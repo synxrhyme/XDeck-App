@@ -241,7 +241,9 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onFrame }) {
         bgTargets.forEach((t) => t.setSize(Math.ceil(w * pr / BG_DOWNSCALE), Math.ceil(h * pr / BG_DOWNSCALE)));
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        requestRender();
+        // setSize clears the canvas; draw right away (before paint), or the panel slide shows black frames
+        cancelAnimationFrame(frame);
+        render();
     }).observe(canvas);
 
     return {
