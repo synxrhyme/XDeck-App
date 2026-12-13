@@ -42,19 +42,19 @@ $("sidebar").addEventListener("click", (e) => {
 });
 
 $("sidebar-quit").addEventListener("click", async () => {
-    if (current && (await views[current].module.onHide?.()) === false) { return; }   // updater: never quit mid-flash
+    if (current && (await views[current].module?.onHide?.()) === false) { return; }   // updater: never quit mid-flash
     ipcRenderer.send("toMain_manualClose");
 });
 
 // Leaving the shell (brand -> main menu) is a full page change: the current view must agree first.
 document.querySelector(".brand").addEventListener("click", async (e) => {
     e.preventDefault();
-    if (current && (await views[current].module.onHide?.()) === false) { return; }
+    if (current && (await views[current].module?.onHide?.()) === false) { return; }
     location.href = e.currentTarget.getAttribute("href");
 });
 
 // ---- views ----
-async function load(page) {
+function load(page) {
     const dir = path.join(root, page);
     if (fs.existsSync(path.join(dir, "style.css"))) {
         document.head.insertAdjacentHTML("beforeend", `<link rel="stylesheet" href="../${page}/style.css" />`);
@@ -70,8 +70,7 @@ async function load(page) {
     const topbar = [...section.querySelectorAll("[data-topbar]")];
     for (const el of topbar) { el.hidden = true; $("topbar").append(el); }
 
-    views[page] = { section, topbar, module: null };
-    views[page].module = await import(`../${page}/view.mjs`);   // runs the view's setup once
+    views[page] = { section, topbar, module: null };   // module is imported by show(), after the section is visible
     return views[page];
 }
 
@@ -81,8 +80,9 @@ async function show(page) {
     if (page == current || switching) { return; }
     switching = true;
     try {
-        if (current && (await views[current].module.onHide?.()) === false) { return; }
-        const view = views[page] || (await load(page));
+        if (current && (await views[current].module?.onHide?.()) === false) { return; }
+        const fresh = !views[page];
+        const view = views[page] || load(page);
 
         if (current) {
             views[current].section.hidden = true;
@@ -97,6 +97,8 @@ async function show(page) {
             if (a.dataset.page == page) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
         }
         history.replaceState(null, "", "#" + page);   // a reload (language change) comes back here
+        // import after showing: the view's own setup may take a while (3D model) and shows its own spinner meanwhile
+        if (fresh) { view.module = await import(`../${page}/view.mjs`); }
         view.module.onShow?.();
     } finally {
         switching = false;

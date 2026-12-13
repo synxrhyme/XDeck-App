@@ -53,11 +53,15 @@ const keySelects = [1, 2, 3, 4, 5].map(() => {
 });
 
 // ---- 3D model ----
+// let the shell's 200 ms fade-in finish and the spinner paint first: reading + parsing the GLB blocks the main thread
+await new Promise((r) => setTimeout(r, 300));
 const glbFile = fs.readFileSync(path.join(here, "xdeck.glb"));
 const scene = await createDeckScene($("deck"), {
     glb: glbFile.buffer.slice(glbFile.byteOffset, glbFile.byteOffset + glbFile.byteLength),
     onKeyClick: openPanel,
 });
+
+$("stage-loader").classList.add("done");   // model is loaded and rendered; spinner only covered the 3D stage
 
 // ---- device ----
 device.onStatus(({ connected, busy }) => {
