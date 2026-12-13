@@ -6,7 +6,11 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { HorizontalBlurShader } from "three/addons/shaders/HorizontalBlurShader.js";
+import { VerticalBlurShader } from "three/addons/shaders/VerticalBlurShader.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { TexturePass } from "three/addons/postprocessing/TexturePass.js";
 
 const KEY_TRAVEL = 0.1;    // model units; the model is in mm * 0.034, so ~3 mm
 const CLICK_MS = 80;       // down, then the same back up
@@ -14,6 +18,10 @@ const LED_FADE_MS = 125;   // same linear fade as the firmware (updateLeds)
 const BUTTON_LEDS = [0, 1, 2, 3, 11, 10, 9, 8];   // firmware BUTTON_LEDS: 0-3 above row 1, 8-11 below row 2 (reversed)
 const BG_LEDS = [4, 5, 6, 7];                     // background row between the key rows
 const GLOW_HDR = 2;        // glow brighter than white, so only the LEDs pass the bloom threshold
+const MM = 0.034;          // model units per millimetre
+const DESK_GAP = 150 * MM; // the deck floats 15 cm above the desk
+const BG_DOWNSCALE = 8;    // background is rendered at 1/8 resolution ...
+const BG_BLUR_PASSES = 4;  // ... and blurred again, so the desk can only be guessed
 
 export async function createDeckScene(canvas, { glb, onKeyClick }) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -21,7 +29,6 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0c0c0e);   // = --bg in general.css
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.35;
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -50,6 +57,15 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     model.traverse((o) => {
         if (o.isMesh && /^Stream[ _]Deck[ _]Case/.test(o.name)) { o.material = plastic; }
         else if (o.isMesh && o.name.startsWith("Keycap")) { o.material = keycapMat; }
+        // USB socket metal is mirror-like and its highlight blooms: rougher and less reflective keeps it subtle.
+        if (/^Usb[ _]C$/.test(o.name)) {
+            o.traverse((m) => {
+                if (!m.isMesh) { return; }
+                m.material = m.material.clone();
+                m.material.roughness = Math.max(m.material.roughness, 0.6);
+                m.material.envMapIntensity = 0.3;
+            });
+        }
     });
     const keys = {};
     model.traverse((o) => {
@@ -88,7 +104,34 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
     for (let b = 1; b <= 8; b++) { addLed(BUTTON_LEDS[b - 1], keys[b].x, b <= 4 ? row1 - half : row2 + half); }
     BG_LEDS.forEach((led, i) => addLed(led, keys[i + 1].x, row1 + half));
 
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.05, size * 10);
+    // Background (desk + decoration) is its own scene: rendered small, blurred, and used as the deck scene's background.
+    // So the deck itself stays 100 % sharp at any zoom, unlike a depth-based depth of field.
+    const deckBox = new THREE.Box3().setFromObject(model);
+    const bgScene = createBackground(deckBox.min.y - DESK_GAP, deckBox, glowTex, scene.environment, size, renderer);
+    const bgTargets = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
+    // built like three's ShaderPass (own uniform copy, no depth test); passing the shader object as is rendered all black
+    const blurQuad = (shader) => new FullScreenQuad(new THREE.ShaderMaterial({
+        ...shader, uniforms: THREE.UniformsUtils.clone(shader.uniforms), depthTest: false, depthWrite: false,
+    }));
+    const hBlur = blurQuad(HorizontalBlurShader), vBlur = blurQuad(VerticalBlurShader);
+    function renderBackground() {
+        const [a, b] = bgTargets;
+        renderer.setRenderTarget(a);
+        renderer.render(bgScene, camera);
+        for (let i = 0; i < BG_BLUR_PASSES; i++) {
+            hBlur.material.uniforms.tDiffuse.value = a.texture;
+            hBlur.material.uniforms.h.value = 1 / a.width;
+            renderer.setRenderTarget(b);
+            hBlur.render(renderer);
+            vBlur.material.uniforms.tDiffuse.value = b.texture;
+            vBlur.material.uniforms.v.value = 1 / a.height;
+            renderer.setRenderTarget(a);
+            vBlur.render(renderer);
+        }
+        renderer.setRenderTarget(null);
+    }
+
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.05, size * 30);
     camera.position.set(0, size * 1.25, size * 0.6);   // steep enough to see the LEDs between the key rows
     const controls = new OrbitControls(camera, canvas);
     Object.assign(controls, {
@@ -99,7 +142,11 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
 
     // The composer renders off-screen, where the canvas' `antialias` does not apply: give its target 4x MSAA explicitly.
     const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
-    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new TexturePass(bgTargets[0].texture));
+    const deckPass = new RenderPass(scene, camera);
+    deckPass.clear = false;        // draw the deck over the blurred background ...
+    deckPass.clearDepth = true;    // ... but never against the previous frame's depth
+    composer.addPass(deckPass);
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.8, 0.5, 0.95);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -118,6 +165,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
         }
         if (tweens.size) { requestRender(); }
         controls.update();
+        renderBackground();
         composer.render();
     }
     controls.addEventListener("change", requestRender);
@@ -176,6 +224,8 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
         if (!w || !h) { return; }
         renderer.setSize(w, h, false);
         composer.setSize(w, h);
+        const pr = renderer.getPixelRatio();
+        bgTargets.forEach((t) => t.setSize(Math.ceil(w * pr / BG_DOWNSCALE), Math.ceil(h * pr / BG_DOWNSCALE)));
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         requestRender();
@@ -194,6 +244,103 @@ export async function createDeckScene(canvas, { glb, onKeyClick }) {
 
 function toColor(rgb) {
     return rgb ? new THREE.Color().setRGB(rgb.r / 255, rgb.g / 255, rgb.b / 255, THREE.SRGBColorSpace) : new THREE.Color(0, 0, 0);
+}
+
+// Desk with plant, keyboard and mouse. Simple primitives on purpose: the background is blurred to a hint anyway.
+function createBackground(deskY, deckBox, shadowTex, environment, size, renderer) {
+    const bg = new THREE.Scene();
+    bg.background = new THREE.Color(0x0c0c0e);   // = --bg in general.css
+    bg.environment = environment;
+    bg.environmentIntensity = 0.35;
+    bg.fog = new THREE.Fog(bg.background, size * 4, size * 12);
+    const sun = new THREE.DirectionalLight(0xfff1e0, 1.6);
+    sun.position.set(-3, 6, 2);
+    bg.add(sun, new THREE.HemisphereLight(0xdfe6ff, 0x3a2c20, 0.8));
+    const mat = (color, roughness = 0.7, map = null) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, map });
+
+    const deskTex = deskTexture();
+    deskTex.repeat.set(12, 12);
+    deskTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const desk = new THREE.Mesh(new THREE.PlaneGeometry(size * 40, size * 40).rotateX(-Math.PI / 2), mat(0xffffff, 0.85, deskTex));
+    desk.position.y = deskY;
+
+    // soft shadow of the floating deck: larger and fainter than a contact shadow
+    const deckSize = deckBox.getSize(new THREE.Vector3());
+    const shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(deckSize.x * 2.2, deckSize.z * 2.2).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }),
+    );
+    shadow.position.y = deskY + 0.01;
+
+    // The deck is only ~9 x 8 cm and the camera sees ~±15 cm of desk, so the decoration sits close around it.
+    // keyboard behind the deck, slightly turned
+    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(440 * MM, 25 * MM, 135 * MM), [
+        mat(0x3a3a3f), mat(0x3a3a3f), mat(0xffffff, 0.6, keyboardTexture()), mat(0x3a3a3f), mat(0x3a3a3f), mat(0x3a3a3f),
+    ]);
+    keyboard.position.set(110 * MM, deskY + 12.5 * MM, -200 * MM);
+    keyboard.rotation.y = -0.12;
+
+    const mouse = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat(0x2b2b30, 0.35));
+    mouse.scale.set(32 * MM, 20 * MM, 60 * MM);
+    mouse.position.set(170 * MM, deskY, 110 * MM);
+    mouse.rotation.y = -0.3;
+
+    // plant back left: pot, soil and a fan of stretched leaves
+    const plant = new THREE.Group();
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(60 * MM, 45 * MM, 120 * MM, 32), mat(0x6b5548, 0.7));
+    pot.position.y = 60 * MM;
+    const soil = new THREE.Mesh(new THREE.CircleGeometry(56 * MM, 32).rotateX(-Math.PI / 2), mat(0x2a1e16, 0.95));
+    soil.position.y = 115 * MM;
+    plant.add(pot, soil);
+    const leafMat = mat(0x3b6b35, 0.55);
+    for (let i = 0; i < 11; i++) {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), leafMat);
+        leaf.scale.set(22 * MM, 110 * MM, 7 * MM);
+        leaf.position.y = 110 * MM;
+        leaf.geometry.translate(0, 0.9, 0);   // pivot at the leaf base
+        leaf.rotation.set(0.25 + (i % 3) * 0.2, (i / 11) * Math.PI * 2, 0, "YXZ");
+        plant.add(leaf);
+    }
+    plant.position.set(-140 * MM, deskY, -70 * MM);
+
+    bg.add(desk, shadow, keyboard, mouse, plant);
+    return bg;
+}
+
+function keyboardTexture() {
+    const c = document.createElement("canvas");
+    c.width = 880;
+    c.height = 270;
+    const g = c.getContext("2d");
+    g.fillStyle = "#2c2c31";
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#55555c";
+    for (let row = 0; row < 5; row++) {
+        for (let col = 0; col < 15; col++) { g.fillRect(16 + col * 57, 14 + row * 50, 50, 43); }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+function deskTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 512;
+    const g = c.getContext("2d");
+    g.fillStyle = "#4a3a2c";
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 140; i++) {   // wavy wood grain lines
+        const y = Math.random() * 512, amp = 2 + Math.random() * 6, phase = Math.random() * 6;
+        g.strokeStyle = `rgba(${Math.random() < 0.5 ? "255, 235, 210" : "20, 12, 6"}, ${0.04 + Math.random() * 0.08})`;
+        g.lineWidth = 0.5 + Math.random() * 2;
+        g.beginPath();
+        for (let x = 0; x <= 512; x += 16) { g.lineTo(x, y + Math.sin(x / 80 + phase) * amp); }
+        g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
 }
 
 function radialTexture() {
