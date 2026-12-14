@@ -1,5 +1,6 @@
 import { createDeckScene } from "./scene.mjs";
 import { device, actions as actionStore } from "../resources/assets/device.mjs";
+import { setColorLabels } from "../resources/assets/color-picker.mjs";
 
 const fs = window.require("fs");
 const path = window.require("path");
@@ -37,6 +38,7 @@ let lastStatus = { connected: false, busy: false };
 $("hint").textContent = lang[91];
 $("demo-btn").textContent = lang[99];
 $("bg-label").textContent = lang[88];
+setColorLabels(lang[102], lang[103], lang[104]);
 $("name-label").textContent = lang[20];
 $("base-label").textContent = lang[21];
 $("fade-label").textContent = lang[22];
@@ -153,7 +155,7 @@ function applyConfig(msg) {
     scene.setBackground(msg.base_color);
     $("bg-color").disabled = false;
     $("bg-color").title = "";
-    if (document.activeElement != $("bg-color")) { $("bg-color").value = toHex(msg.base_color); }
+    if (!$("bg-color").open) { $("bg-color").value = toHex(msg.base_color); }
     if (selected) { fillPanel(); }
 }
 
@@ -213,7 +215,7 @@ function actionOf(b) { return actions[b] || { type: "keybind", value: "" }; }
 function fillPanel() {
     const c = btnConfig(selected);
     if (!c) { return closePanel(); }
-    const keep = (el) => document.activeElement == el;   // never overwrite what the user is typing
+    const keep = (el) => document.activeElement == el || el.open;   // never overwrite what the user is typing/dragging
     $("panel-title").textContent = c.name ? `${lang[11 + selected]} · ${c.name}` : lang[11 + selected];
     if (!keep($("name-input"))) { $("name-input").value = c.name || ""; }
     $("name-left").textContent = NAME_MAX - $("name-input").value.length;
@@ -314,7 +316,7 @@ function flashHint(text) {
 document.addEventListener("keydown", (e) => {
     if ($("deck").closest(".view").hidden) { return; }   // view kept alive but not shown
     if (e.key == "Escape") { closePanel(); return; }
-    if (e.target.closest("input, select, textarea")) { return; }
+    if (e.target.closest("input, select, textarea, xd-color")) { return; }
     if (e.key >= "1" && e.key <= "8") { scene.clickKey(Number(e.key)); }
 });
 

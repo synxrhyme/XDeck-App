@@ -7,8 +7,8 @@
     <p class="hint" id="hint"></p>
     <p class="fps" id="fps"></p>
     <div class="bg-card">
-      <label for="bg-color" id="bg-label"></label>
-      <input type="color" id="bg-color" disabled />
+      <span id="bg-label"></span>
+      <xd-color id="bg-color" disabled></xd-color>
     </div>
     <button class="btn demo-btn" id="demo-btn"></button>
   </section>
@@ -26,8 +26,8 @@
     </div>
 
     <div class="colors">
-      <label class="color-field"><span id="base-label"></span><input type="color" id="base-color" /></label>
-      <label class="color-field"><span id="fade-label"></span><input type="color" id="fade-color" /></label>
+      <div class="color-field"><span id="base-label"></span><xd-color id="base-color"></xd-color></div>
+      <div class="color-field"><span id="fade-label"></span><xd-color id="fade-color"></xd-color></div>
     </div>
 
     <p class="label" id="mode-label"></p>

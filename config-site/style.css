@@ -66,7 +66,8 @@
     color: var(--text-2);
     font-size: 13px;
 }
-.bg-card input[type="color"] { width: 44px; height: 28px; }
+.bg-card xd-color { width: 44px; }
+.bg-card .xd-color-swatch { height: 28px; }
 
 .demo-btn {
     position: absolute;
