@@ -8,7 +8,7 @@ const { fileURLToPath } = window.require("url");
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const assets = path.join(here, "..", "resources", "assets");
-const main_config = JSON.parse(fs.readFileSync(path.join(assets, "config.json"), "utf-8"));
+const main_config = JSON.parse(fs.readFileSync(path.join(process.env.XDECK_DATA, "config.json"), "utf-8"));
 const readLang = (file) => fs.readFileSync(path.join(assets, "lang", file), "utf-8").split(/\r?\n/);
 const lang = readLang(main_config.lang_name + ".lang");
 const keys_lang = readLang(main_config.lang_name + "_keys.lang");

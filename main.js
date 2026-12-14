@@ -14,7 +14,14 @@ updateElectronApp();
 const icon_path = path.join(__dirname, 'icon.ico');
 const assets_path = path.join(__dirname, "resources", "assets");
 
-const main_config_path = path.join(assets_path, "config.json");
+// User settings live outside the read-only app package (app.asar) and survive updates; windows find them via XDECK_DATA.
+const data_path = app.getPath("userData");
+process.env.XDECK_DATA = data_path;
+const main_config_path = path.join(data_path, "config.json");
+if (!fs.existsSync(main_config_path)) {
+    fs.mkdirSync(data_path, { recursive: true });
+    fs.copyFileSync(path.join(assets_path, "default-config.json"), main_config_path);
+}
 const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");
@@ -52,7 +59,7 @@ function createWindow() {
         }
     });
 
-    win.webContents.toggleDevTools();
+    if (!app.isPackaged) { win.webContents.toggleDevTools(); }
 
     // zoom set here, not via webPreferences.zoomFactor: that one resets every page change to the start value
     win.webContents.on("did-navigate", () => win.webContents.setZoomFactor(ui_scale));
@@ -223,8 +230,8 @@ function createWindow() {
     ipcMain.on("toMain_update-status",                   (event, args) => { update_status = args; sendUpdateStatus(); });
     ipcMain.on("toMain_update-finished",                 () => { xdeck_updating = false;                         });
     ipcMain.on("toMain_nameIncomplete",                  () => { createErrorBox("name-incomplete");              });
-    ipcMain.on("toMain_controldeckNotConnected",         () => { createErrorBox("xdeck-not-connected");          });
-    ipcMain.on("toMain_controldeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
+    ipcMain.on("toMain_xdeckNotConnected",         () => { createErrorBox("xdeck-not-connected");          });
+    ipcMain.on("toMain_xdeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
 
     // Device layer: open while a page wants it, released on every navigation (updater opens the port itself).
     const device = createDevice((kind, data) => {
@@ -236,7 +243,7 @@ function createWindow() {
     ipcMain.on("toMain_device-send",  (event, msg) => { device.send(msg); });
 
     // Button actions live only on the PC (never on the device), see vault "Aktionen-System".
-    const actions_path = path.join(app.getPath("userData"), "actions.json");
+    const actions_path = path.join(data_path, "actions.json");
     ipcMain.handle("toMain_actions-get", () => {
         try { return JSON.parse(fs.readFileSync(actions_path, "utf-8")); } catch { return {}; }
     });

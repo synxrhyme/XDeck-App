@@ -5,7 +5,7 @@ const { fileURLToPath } = window.require("url");
 
 const assets_path = path.join(fileURLToPath(new URL(".", import.meta.url)), "..", "resources", "assets");
 
-const main_config_path = path.join(assets_path, "config.json");
+const main_config_path = path.join(process.env.XDECK_DATA, "config.json");
 const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");

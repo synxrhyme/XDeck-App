@@ -8,7 +8,7 @@ const { fileURLToPath } = window.require("url");
 
 const assets_path = path.join(fileURLToPath(new URL(".", import.meta.url)), "..", "resources", "assets");
 
-const main_config_path = path.join(assets_path, "config.json");
+const main_config_path = path.join(process.env.XDECK_DATA, "config.json");
 const main_config = JSON.parse(fs.readFileSync(main_config_path, "utf-8"));
 
 const lang_path = path.join(assets_path, "lang", main_config.lang_name + ".lang");
@@ -20,8 +20,9 @@ const SERVER_URL   = updater_config.server_url;
 const FLASH_OFFSET = updater_config.flash_offset || "0x10000";
 const FLASH_BAUD   = String(updater_config.flash_baud || 921600);
 
-const esptool_path = path.join(assets_path, "esptool.exe");
-const temp_path    = path.join(assets_path, "temp");
+// Windows cannot run an exe from inside app.asar; the packaged app keeps it unpacked next to it (forge.config.js).
+const esptool_path = path.join(assets_path, "esptool.exe").replace("app.asar" + path.sep, "app.asar.unpacked" + path.sep);
+const temp_path    = path.join(process.env.XDECK_DATA, "temp");
 const { findXDeck } = window.require(path.join(assets_path, "..", "..", "xdeck-port.js"));
 
 // ESP32-S3 ROM download mode shows up as USB-Serial-JTAG (VID 303A, PID 1001) on a new COM port.

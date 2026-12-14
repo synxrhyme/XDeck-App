@@ -4,11 +4,13 @@ const path = require("path")
 
 module.exports = {
   packagerConfig: {
-    asar: true,
+    asar: { unpack: '**/esptool.exe' },
     icon: path.join(__dirname, 'icon'),
-    "extraResource": [
-      "./resources/assets",
-      "./build"
+    // dev-only files: native build leftovers, helper scripts, user settings of the dev machine
+    ignore: [
+      /^\/(build|bin|src|\.vscode|\.claude)(\/|$)/,
+      /^\/binding\.gyp$/,
+      /^\/resources\/assets\/(config\.json|temp|install_python\.ps1|conversion_tables\.js)$/
     ]
   },
   rebuildConfig: {},
@@ -16,8 +18,10 @@ module.exports = {
     {
       name: '@electron-forge/maker-squirrel',
       config: {
-        icon: path.join(__dirname, 'icon.ico'),
-        iconUrl: path.join(__dirname, 'icon.ico'),
+        name: 'XDeck',
+        setupExe: 'XDeck-Setup.exe',
+        // shown in "Apps & Features"; Squirrel needs a URL here, not a path
+        iconUrl: 'https://raw.githubusercontent.com/synxrhyme/XDeck-App/master/icon.ico',
         setupIcon: path.join(__dirname, 'icon.ico')
       }
     },
@@ -50,7 +54,7 @@ module.exports = {
       config: {
         repository: {
           owner: 'synxrhyme',
-          name: 'ControlDeck-App'
+          name: 'XDeck-App'
         },
         prerelease: false,
         draft: true

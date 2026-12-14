@@ -13,7 +13,7 @@ const { fileURLToPath } = window.require("url");
 const { ipcRenderer } = window.require("electron");
 
 const root = path.join(fileURLToPath(new URL(".", import.meta.url)), "..");
-const config = JSON.parse(fs.readFileSync(path.join(root, "resources", "assets", "config.json"), "utf-8"));
+const config = JSON.parse(fs.readFileSync(path.join(process.env.XDECK_DATA, "config.json"), "utf-8"));
 const lang = fs.readFileSync(path.join(root, "resources", "assets", "lang", config.lang_name + ".lang"), "utf-8").split(/\r?\n/);
 
 const PAGES = [
