@@ -8,7 +8,7 @@ module.exports = {
     icon: path.join(__dirname, 'icon'),
     // dev-only files: native build leftovers, helper scripts, user settings of the dev machine
     ignore: [
-      /^\/(build|bin|src|\.vscode|\.claude)(\/|$)/,
+      /^\/(build|bin|src|firmware-server|\.vscode|\.claude)(\/|$)/,
       /^\/binding\.gyp$/,
       /^\/resources\/assets\/(config\.json|temp|install_python\.ps1|conversion_tables\.js)$/
     ]

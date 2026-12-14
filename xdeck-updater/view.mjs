@@ -19,6 +19,10 @@ const updater_config = JSON.parse(fs.readFileSync(path.join(assets_path, "update
 const SERVER_URL   = updater_config.server_url;
 const FLASH_OFFSET = updater_config.flash_offset || "0x10000";
 const FLASH_BAUD   = String(updater_config.flash_baud || 921600);
+// Firmware must be signed with the matching private key (firmware-server/sign.js); public key ships with the app.
+const SIGNING_KEY  = fs.readFileSync(path.join(assets_path, "firmware-signing.pub.pem"), "utf-8");
+// Highest serial protocol this app speaks; newer firmware needs an app update first.
+const APP_PROTO    = 2;
 
 // Windows cannot run an exe from inside app.asar; the packaged app keeps it unpacked next to it (forge.config.js).
 const esptool_path = path.join(assets_path, "esptool.exe").replace("app.asar" + path.sep, "app.asar.unpacked" + path.sep);
@@ -116,6 +120,7 @@ let scanning_active = true;
 let first_time_error = true;
 
 let device_version = null;
+let device_hw = 1;   // firmware before 0.1.1 does not report hw: those are all revision 1
 let newest_version;
 
 let ws = null;
@@ -190,6 +195,7 @@ function handleLine(line) {
 
     if (isVersionMessage(message)) {
         device_version = message.version;
+        device_hw = Number(message.hw) || 1;
         version_log.innerHTML = device_version;
     }
     else if (message.type == "error") {
@@ -398,6 +404,16 @@ function serverRequest(request, match, ms, timeout_message) {
 // ---------------------------------------------------------------- update flow
 
 // -1 if a < b, 0 if equal, 1 if a > b ("0.1.10" > "0.1.9").
+function verifySignature(buffer, signature) {
+    try {
+        return typeof signature == "string" && crypto.verify(null, buffer, SIGNING_KEY, Buffer.from(signature, "base64"));
+    }
+    catch (error) {
+        console.warn(error);
+        return false;
+    }
+}
+
 function compareVersions(a, b) {
     const pa = String(a).split(".");
     const pb = String(b).split(".");
@@ -451,6 +467,14 @@ async function checkForUpdates() {
             showLog(lang[68], COLOR_OK);
             return;
         }
+        if (Array.isArray(answer.body.hw) && !answer.body.hw.includes(device_hw)) {
+            showLog(lang[105], COLOR_ERROR);
+            return;
+        }
+        if (answer.body.proto > APP_PROTO) {
+            showLog(lang[106], COLOR_ERROR);
+            return;
+        }
 
         setButtonBusy(false);
         await runUpdate(newest_version);
@@ -498,6 +522,9 @@ async function runUpdate(version) {
 
         if (answer.sha256 && crypto.createHash("sha256").update(buffer).digest("hex") != answer.sha256) {
             throw new UpdateError(lang[76]);
+        }
+        if (!verifySignature(buffer, answer.signature)) {
+            throw new UpdateError(lang[107]);
         }
         // Every ESP32 app image starts with the magic byte 0xE9.
         if (buffer.length < 1024 || buffer[0] != 0xE9) {
