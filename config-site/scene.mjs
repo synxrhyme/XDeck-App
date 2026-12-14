@@ -18,8 +18,8 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 const KEY_TRAVEL = 0.1;    // model units; the model is in mm * 0.034, so ~3 mm
 const CLICK_MS = 80;       // down, then the same back up
 const LED_FADE_MS = 125;   // same linear fade as the firmware (updateLeds)
-const BUTTON_LEDS = [0, 1, 2, 3, 11, 10, 9, 8];   // firmware BUTTON_LEDS: 0-3 above row 1, 8-11 below row 2 (reversed)
-const BG_LEDS = [4, 5, 6, 7];                     // background row between the key rows
+const BUTTON_LEDS = [0, 1, 2, 3, 11, 10, 9, 8];   // firmware BUTTON_LEDS: strip snakes from top left; 0-3 above row 1, 8-11 below row 2
+const BG_LEDS = [4, 5, 6, 7];                     // background row between the key rows, right to left
 const GLOW_HDR = 2;        // glow brighter than white, so only the LEDs pass the bloom threshold
 const MM = 0.034;          // model units per millimetre
 const DESK_GAP = 150 * MM; // the deck floats 15 cm above the desk
@@ -49,11 +49,12 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onKeyPress, onF
     model.updateMatrixWorld(true);
 
     // Keycaps are separate meshes; their number comes from the nearest "Switch N" node, not from the mesh name.
+    // The GLB numbers row 2 left to right (5-8), the device right to left (8-5): Switch N -> button 13 - N.
     const switches = [];
     let caseTop = null;
     model.traverse((o) => {
         const m = /^Switch[ _](\d)$/.exec(o.name);
-        if (m) { switches.push({ btn: +m[1], node: o, pos: o.getWorldPosition(new THREE.Vector3()) }); }
+        if (m) { switches.push({ btn: +m[1] <= 4 ? +m[1] : 13 - m[1], node: o, pos: o.getWorldPosition(new THREE.Vector3()) }); }
         if (o.isMesh && /^Stream[ _]Deck[ _]Case[ _]Oben/.test(o.name)) { caseTop = o; }
     });
     // The GLB materials are placeholders (plain white, metallic): dark plastic case and light keycaps, so the LEDs carry the colour.
@@ -133,7 +134,7 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onKeyPress, onF
         leds[index] = { color, glow, light, tween: null };
     }
     for (let b = 1; b <= 8; b++) { addLed(BUTTON_LEDS[b - 1], keys[b].x, b <= 4 ? row1 - half : row2 + half); }
-    BG_LEDS.forEach((led, i) => addLed(led, keys[i + 1].x, row1 + half));
+    BG_LEDS.forEach((led, i) => addLed(led, keys[4 - i].x, row1 + half));
 
     // Background (desk + decoration) is its own scene: rendered small, blurred, and used as the deck scene's background.
     // So the deck itself stays 100 % sharp at any zoom, unlike a depth-based depth of field.
