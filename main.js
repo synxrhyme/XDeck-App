@@ -227,7 +227,7 @@ function createWindow() {
     ipcMain.on("toMain_controldeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
 
     // Device layer: open while a page wants it, released on every navigation (updater opens the port itself).
-    const device = createDevice(main_config.serialNumber, (kind, data) => {
+    const device = createDevice((kind, data) => {
         if (!win.isDestroyed()) { win.webContents.send("toRenderer_device-" + kind, data); }
     });
     win.webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) { device.stop(); } });

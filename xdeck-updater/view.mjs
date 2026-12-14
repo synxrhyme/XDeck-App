@@ -22,7 +22,7 @@ const FLASH_BAUD   = String(updater_config.flash_baud || 921600);
 
 const esptool_path = path.join(assets_path, "esptool.exe");
 const temp_path    = path.join(assets_path, "temp");
-const serialNumber = main_config.serialNumber;
+const { findXDeck } = window.require(path.join(assets_path, "..", "..", "xdeck-port.js"));
 
 // ESP32-S3 ROM download mode shows up as USB-Serial-JTAG (VID 303A, PID 1001) on a new COM port.
 const ESPRESSIF_VID    = "303a";
@@ -245,11 +245,12 @@ async function check_ports() {
         return;
     }
 
-    const ports = await SerialPort.list().catch(() => []);
-    const xdeck = ports.find((port) => port.serialNumber == serialNumber);
+    connecting = true;   // blocks overlapping probes
+    const found = await findXDeck(port_id).catch(() => null);
+    connecting = false;
 
-    if (xdeck && scanning_active && !currently_connected && !connecting) {
-        port_id = xdeck.path;
+    if (found && scanning_active && !currently_connected && !connecting) {
+        port_id = found;
         connectXDeck();
     }
 }
@@ -592,7 +593,6 @@ async function findDownloadPort(ports_before) {
 
         const fresh = ports.filter((p) =>
             (p.vendorId || "").toLowerCase() == ESPRESSIF_VID &&
-            p.serialNumber != serialNumber &&
             !ports_before.has(p.path)
         );
 

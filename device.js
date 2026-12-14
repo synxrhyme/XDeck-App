@@ -3,11 +3,14 @@
 //   main -> renderer: toRenderer_device-status ({connected, busy}), toRenderer_device-msg (parsed JSON line)
 // shortcut: talks USB-serial directly; when the Rust service exists, swap this transport for the named pipe \\.\pipe\xdeck.
 const { SerialPort, ReadlineParser } = require("serialport");
+const { findXDeck }                  = require("./xdeck-port");
 
 const POLL_MS = 1000;
 
-function createDevice(serialNumber, emit) {
+function createDevice(emit) {
     let port = null;
+    let last_path = null;
+    let probing = false;
     let timer = null;
     let status = null;
 
@@ -22,12 +25,13 @@ function createDevice(serialNumber, emit) {
     }
 
     async function poll() {
-        if (port) { return; }
-        const ports = await SerialPort.list().catch(() => []);
-        const info = ports.find((p) => p.serialNumber == serialNumber);
-        if (!info || port || !timer) { return setStatus(false); }
+        if (port || probing) { return; }
+        probing = true;
+        const path = await findXDeck(last_path).finally(() => { probing = false; });
+        if (!path || port || !timer) { return setStatus(false); }
+        last_path = path;
 
-        const p = new SerialPort({ path: info.path, baudRate: 115200 }, (err) => {
+        const p = new SerialPort({ path, baudRate: 115200 }, (err) => {
             if (err) { port = null; return setStatus(false, true); }   // usually: another program holds the COM port
             setStatus(true);
             send({ type: "get-config" });
