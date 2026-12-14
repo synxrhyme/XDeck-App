@@ -19,7 +19,7 @@ const updater_config = JSON.parse(fs.readFileSync(path.join(assets_path, "update
 const SERVER_URL   = updater_config.server_url;
 const FLASH_OFFSET = updater_config.flash_offset || "0x10000";
 const FLASH_BAUD   = String(updater_config.flash_baud || 921600);
-// Firmware must be signed with the matching private key (firmware-server/sign.js); public key ships with the app.
+// Firmware must be signed with the matching private key (sign.js in the XDeck-Firmware-Server repo); public key ships with the app.
 const SIGNING_KEY  = fs.readFileSync(path.join(assets_path, "firmware-signing.pub.pem"), "utf-8");
 // Highest serial protocol this app speaks; newer firmware needs an app update first.
 const APP_PROTO    = 2;
