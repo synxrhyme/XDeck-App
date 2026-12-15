@@ -60,12 +60,15 @@ class XdColor extends HTMLElement {
         this.#hex = this.#pop.querySelector(".xd-color-hex");
         for (const input of this.#pop.querySelectorAll("input")) {
             this.#sliders[input.dataset.k] = input;
-            input.addEventListener("input", () => {
+            // The slider's own events must not bubble out: listeners on <xd-color> read e.target.value and would get
+            // the slider position ("50") instead of "#rrggbb" (-> NaN colour, black 3D view, firmware "missing color").
+            input.addEventListener("input", (e) => {
+                e.stopPropagation();
                 this.#state[input.dataset.k] = input.dataset.k == "h" ? Number(input.value) : input.value / 100;
                 this.#render();
                 this.dispatchEvent(new Event("input", { bubbles: true }));
             });
-            input.addEventListener("change", () => this.dispatchEvent(new Event("change", { bubbles: true })));
+            input.addEventListener("change", (e) => { e.stopPropagation(); this.dispatchEvent(new Event("change", { bubbles: true })); });
         }
         for (const p of this.#pop.querySelectorAll("[data-c]")) {
             p.addEventListener("click", () => {
