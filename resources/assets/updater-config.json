@@ -1,5 +1,5 @@
 {
-    "server_url": "ws://schmotzgisserver.ddns.net:3000",
+    "server_url": "wss://xdeck.synxrhyme.com/ws/",
     "flash_offset": "0x10000",
     "flash_baud": 921600
 }
