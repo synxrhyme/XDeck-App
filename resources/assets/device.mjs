@@ -12,4 +12,5 @@ export const actions = {
     load: () => ipcRenderer.invoke("toMain_actions-get"),
     save: (all) => ipcRenderer.invoke("toMain_actions-set", all),
     pickFile: (kind) => ipcRenderer.invoke("toMain_pick-file", kind),
+    run: (btn, action) => ipcRenderer.invoke("toMain_actions-run", btn, action),   // test: runs it once in the XDeck service
 };

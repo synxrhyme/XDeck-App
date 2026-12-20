@@ -7,6 +7,13 @@ const { createDevice }                              = require("./device");
 
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) { app.quit(); }
+// Uninstall: stop the XDeck service and remove its autostart entry, else its files stay locked and it comes back on login.
+if (process.argv[1] == "--squirrel-uninstall") {
+    const { execSync } = require("child_process");
+    for (const cmd of ['taskkill /IM xdeck-service.exe /F', 'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "XDeck Service" /f']) {
+        try { execSync(cmd, { stdio: "ignore", windowsHide: true }); } catch { /* not running / no entry */ }
+    }
+}
 if (require('electron-squirrel-startup')) { app.quit(); }
 
 updateElectronApp();
@@ -233,22 +240,27 @@ function createWindow() {
     ipcMain.on("toMain_xdeckNotConnected",         () => { createErrorBox("xdeck-not-connected");          });
     ipcMain.on("toMain_xdeckNotConnected_cfgSite", () => { createErrorBox("xdeck-not-connected-config");   });
 
-    // Device layer: open while a page wants it, released on every navigation (updater opens the port itself).
-    const device = createDevice((kind, data) => {
+    // Device layer: talks to the XDeck service (service/), which holds the COM port and runs the button actions.
+    const device = createDevice(app, (kind, data) => {
         if (!win.isDestroyed()) { win.webContents.send("toRenderer_device-" + kind, data); }
     });
-    win.webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) { device.stop(); } });
     ipcMain.on("toMain_device-start", () => { device.start(); });
     ipcMain.on("toMain_device-stop",  () => { device.stop(); });    // updater view opens the port itself
     ipcMain.on("toMain_device-send",  (event, msg) => { device.send(msg); });
 
     // Button actions live only on the PC (never on the device), see vault "Aktionen-System".
+    // The service owns actions.json; without a running service the file is used directly.
     const actions_path = path.join(data_path, "actions.json");
-    ipcMain.handle("toMain_actions-get", () => {
+    ipcMain.handle("toMain_actions-get", async () => {
+        try { return await device.getActions(); } catch (err) { console.warn("actions via service:", err.message); }
         try { return JSON.parse(fs.readFileSync(actions_path, "utf-8")); } catch { return {}; }
     });
-    ipcMain.handle("toMain_actions-set", (event, actions) => {
+    ipcMain.handle("toMain_actions-set", async (event, actions) => {
+        try { return await device.setActions(actions); } catch (err) { console.warn("actions via service:", err.message); }
         fs.writeFileSync(actions_path, JSON.stringify(actions, null, 2));
+    });
+    ipcMain.handle("toMain_actions-run", async (event, btn, action) => {
+        try { return await device.runAction(btn, action); } catch { return false; }
     });
     ipcMain.handle("toMain_pick-file", async (event, kind) => {
         const filters = kind == "sound"

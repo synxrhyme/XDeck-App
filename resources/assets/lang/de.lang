@@ -93,7 +93,7 @@ Klicke auf eine Taste oder drücke 1–8.
 Programm oder Datei
 Befehl, z. B. notepad.exe
 Sound-Datei
-Wird ausgeführt, sobald der XDeck-Dienst läuft. Die Taste sendet dann keinen Keybind.
+Läuft auf dem PC über den XDeck-Dienst (Tray-Symbol), auch wenn die App geschlossen ist. Die Taste sendet dann keinen Keybind.
 Tasten (bis zu 5):
 Schließen
 UI-Skalierung
@@ -106,3 +106,5 @@ Helligkeit
 Für diese Hardware-Revision des XDeck gibt es kein passendes Update.
 Diese Firmware braucht eine neuere App. Bitte zuerst die App aktualisieren.
 Die Signatur der Firmware ist ungültig.
+Testen
+Test fehlgeschlagen: XDeck-Dienst nicht erreichbar oder kein Ziel eingetragen.
