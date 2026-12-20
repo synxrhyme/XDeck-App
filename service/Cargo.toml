@@ -1,0 +1,25 @@
+[package]
+name = "xdeck-service"
+version = "0.1.0"
+edition = "2021"
+description = "XDeck background service: owns the COM port, runs PC button actions, bridges the app over a named pipe"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+# The service is Windows-only (named pipe, tray, registry); on other systems main() only prints a note.
+[target.'cfg(windows)'.dependencies]
+serialport = { version = "4", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros", "time"] }
+tray-icon = "0.28"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "mp4", "vorbis", "wav", "flac"] }
+notify-rust = "4"
+winreg = "0.56"
+windows-sys = { version = "0.60", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
