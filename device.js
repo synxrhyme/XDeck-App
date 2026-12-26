@@ -91,7 +91,9 @@ function createDevice(app, emit) {
         s.on("connect", () => {
             pipe_connected = true;
             emitService();
-            write({ type: "service-hello", app_path: appPath(app), app_version: app.getVersion() });
+            // dev (npm start): electron.exe needs the app folder as argument, else it shows Electron's default window
+            const app_args = app.isPackaged ? "" : `"${app.getAppPath()}"`;
+            write({ type: "service-hello", app_path: appPath(app), app_args, app_version: app.getVersion() });
             write({ type: released ? "service-release-port" : "service-resume-port" });
         });
         s.on("data", (chunk) => {

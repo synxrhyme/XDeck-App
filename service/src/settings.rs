@@ -26,6 +26,8 @@ pub struct Settings {
     pub autostart: bool,
     /// Executable of the Electron app, reported by the app itself ("service-hello"); used by "Open XDeck".
     pub app_path: Option<String>,
+    /// Command line for app_path ("" when packaged; the app folder in dev, where app_path is electron.exe).
+    pub app_args: String,
     /// "de" or "en", taken from the app's config.json.
     pub lang: String,
 }
@@ -44,6 +46,7 @@ impl Settings {
         let settings = Settings {
             autostart: saved["autostart"].as_bool().unwrap_or(true),   // on by default: actions should work after a reboot
             app_path: saved["app_path"].as_str().map(str::to_owned),
+            app_args: saved["app_args"].as_str().unwrap_or("").to_owned(),
             lang: app_config["lang_name"].as_str().unwrap_or("de").to_owned(),
         };
         if saved.is_null() {
@@ -53,7 +56,7 @@ impl Settings {
     }
 
     pub fn save(&self) {
-        let value = json!({ "autostart": self.autostart, "app_path": self.app_path });
+        let value = json!({ "autostart": self.autostart, "app_path": self.app_path, "app_args": self.app_args });
         let _ = std::fs::create_dir_all(data_dir());
         if let Err(err) = std::fs::write(settings_path(), serde_json::to_string_pretty(&value).unwrap()) {
             crate::log::info(&format!("saving service.json failed: {err}"));

@@ -162,7 +162,8 @@ impl Shared {
         match kind {
             "service-hello" => {
                 if let Some(path) = msg["app_path"].as_str() {
-                    self.ui.app_path(path.to_owned());
+                    let args = msg["app_args"].as_str().unwrap_or("").to_owned();
+                    self.ui.app_path(path.to_owned(), args);
                 }
                 let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
                 self.send_to(id, json!({ "type": "service-hello", "version": env!("CARGO_PKG_VERSION"), "exe": exe }));

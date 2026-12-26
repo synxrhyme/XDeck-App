@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 enum UiEvent {
     Status(Status),
-    AppPath(String),
+    AppPath(String, String),
     Quit,
     OpenApp,
     Menu(tray_icon::menu::MenuId),
@@ -46,8 +46,8 @@ impl UiHandle {
         self.send(UiEvent::Status(status));
     }
 
-    pub fn app_path(&self, path: String) {
-        self.send(UiEvent::AppPath(path));
+    pub fn app_path(&self, path: String, args: String) {
+        self.send(UiEvent::AppPath(path, args));
     }
 
     pub fn quit(&self) {
@@ -164,9 +164,10 @@ pub fn run(shared: Arc<Shared>, mut settings: Settings) {
                         status_item.set_text(&text);
                         let _ = tray.set_tooltip(Some(&text));
                     }
-                    UiEvent::AppPath(path) => {
-                        if settings.app_path.as_deref() != Some(&path) {
+                    UiEvent::AppPath(path, args) => {
+                        if settings.app_path.as_deref() != Some(&path) || settings.app_args != args {
                             settings.app_path = Some(path);
+                            settings.app_args = args;
                             settings.save();
                         }
                     }
@@ -189,6 +190,7 @@ pub fn run(shared: Arc<Shared>, mut settings: Settings) {
 
 /// Starts the Electron app (single instance: an open app just comes to the front).
 fn open_app(settings: &Settings) {
+    let args = if settings.app_path.is_some() { settings.app_args.clone() } else { String::new() };
     let path = settings.app_path.clone().or_else(|| {
         // packaged: <app>\resources\xdeck-service.exe next to <app>\XDeck.exe
         let exe = std::env::current_exe().ok()?;
@@ -197,7 +199,7 @@ fn open_app(settings: &Settings) {
     });
     match path {
         Some(path) => {
-            if let Err(err) = crate::actions::open(&path) {
+            if let Err(err) = crate::actions::open_with(&path, &args) {
                 crate::log::info(&format!("open app failed: {err}"));
             }
         }

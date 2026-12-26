@@ -110,6 +110,11 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
 
 /// Opens a program, shortcut, document or URL like a double click in Explorer.
 pub fn open(target: &str) -> Result<(), String> {
+    open_with(target, "")
+}
+
+/// Like `open`, with a command line for programs ("" for none).
+pub fn open_with(target: &str, args: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -123,13 +128,14 @@ pub fn open(target: &str) -> Result<(), String> {
     let dir = if is_url { None } else { path.parent().map(|p| wide(p.as_os_str())) };
     let verb = wide("open".as_ref());
     let file = wide(target.as_ref());
+    let params = wide(args.as_ref());
 
     let result = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
             verb.as_ptr(),
             file.as_ptr(),
-            std::ptr::null(),
+            if args.is_empty() { std::ptr::null() } else { params.as_ptr() },
             dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
             SW_SHOWNORMAL,
         )

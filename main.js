@@ -1,4 +1,4 @@
-const { ipcMain, Menu, Tray, Notification, dialog } = require('electron');
+const { ipcMain, Notification, dialog } = require('electron');
 const { app, BrowserWindow }                        = require('electron/main');
 const { updateElectronApp }                         = require("update-electron-app");
 const fs                                            = require("fs");
@@ -312,48 +312,7 @@ function createWindow() {
 
     win.once('ready-to-show', () => { win.show(); })
 
-    function to_tray() {
-        win.hide();
-
-        if (errorBox) {
-            if (!errorBox.isDestroyed()) {
-                errorBox.hide();
-            }
-        }
-        if (dialogWindow) {
-            if (!dialogWindow.isDestroyed()) {
-                dialogWindow.hide();
-            }
-        }
-    }
-
-    function from_tray() {
-        win.show();
-
-        if (errorBox) {
-            if (!errorBox.isDestroyed()) {
-                errorBox.show();
-            }
-        }
-        if (dialogWindow) {
-            if (!dialogWindow.isDestroyed()) {
-                dialogWindow.show();
-            }
-        }
-    }
-
-    const tray = new Tray(icon_path)
-
-    const contextMenu = Menu.buildFromTemplate([
-        { label: "Minimize to tray", click: to_tray              },
-        { label: "Show Window",      click: from_tray            },
-        { label: "Close",            click: () => { app.quit(); }},
-    ])
-    
-    tray.setTitle(lang[1]);
-    tray.setToolTip(lang[1]);
-    tray.setContextMenu(contextMenu);
-    tray.on("click", from_tray);
+    // No tray icon of its own: the XDeck service (service/) has the tray and opens the app from there.
 
     ipcMain.on("toMain_alwaysOnTop", () => {
         always_on_top = !always_on_top;
