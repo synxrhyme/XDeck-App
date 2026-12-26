@@ -108,3 +108,19 @@ This firmware needs a newer app. Please update the app first.
 The firmware signature is invalid.
 Test
 Test failed: XDeck service not reachable or no target entered.
+Status
+XDeck service (Rust)
+Running
+Not running
+Connection app ↔ service
+Connected
+Not connected
+Connection service ↔ XDeck
+Released for firmware update
+Another program is using the COM port
+Start service
+Service version
+Service program
+COM port
+Firmware version
+Unknown

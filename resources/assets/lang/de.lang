@@ -108,3 +108,19 @@ Diese Firmware braucht eine neuere App. Bitte zuerst die App aktualisieren.
 Die Signatur der Firmware ist ungültig.
 Testen
 Test fehlgeschlagen: XDeck-Dienst nicht erreichbar oder kein Ziel eingetragen.
+Status
+XDeck-Dienst (Rust)
+Läuft
+Läuft nicht
+Verbindung App ↔ Dienst
+Verbunden
+Nicht verbunden
+Verbindung Dienst ↔ XDeck
+Freigegeben für Firmware-Update
+Ein anderes Programm nutzt den COM-Port
+Dienst starten
+Dienst-Version
+Dienst-Programm
+COM-Port
+Firmware-Version
+Unbekannt

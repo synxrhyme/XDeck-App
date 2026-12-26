@@ -10,6 +10,13 @@ export const device = {
     onMessage: (cb) => ipcRenderer.on("toRenderer_device-msg", (event, msg) => cb(msg)),
 };
 
+// Status page: XDeck service (Rust) and its connections.
+export const service = {
+    state: () => ipcRenderer.invoke("toMain_service-state"),   // { running, pipe, service, device }
+    start: () => ipcRenderer.send("toMain_service-start"),
+    onChange: (cb) => ipcRenderer.on("toRenderer_device-service", (event, state) => cb(state)),
+};
+
 export const actions = {
     load: () => ipcRenderer.invoke("toMain_actions-get"),
     save: (all) => ipcRenderer.invoke("toMain_actions-set", all),

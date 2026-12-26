@@ -19,6 +19,7 @@ const lang = fs.readFileSync(path.join(root, "resources", "assets", "lang", conf
 const PAGES = [
     { page: "config-site", icon: "keys", title: lang[3] },
     { page: "xdeck-updater", icon: "download", title: lang[48] },
+    { page: "status-site", icon: "activity", title: lang[110] },
     { page: "settings-site", icon: "settings", title: lang[2] },
     { page: "copyright-site", icon: "info", title: lang[4], bottom: true },
 ];

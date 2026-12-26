@@ -259,6 +259,8 @@ function createWindow() {
         try { return await device.setActions(actions); } catch (err) { console.warn("actions via service:", err.message); }
         fs.writeFileSync(actions_path, JSON.stringify(actions, null, 2));
     });
+    ipcMain.handle("toMain_service-state", () => device.serviceState());
+    ipcMain.on("toMain_service-start", () => { device.startService(); });
     ipcMain.handle("toMain_list-ports", async () => {
         try { return await device.listPorts(); } catch { return []; }
     });

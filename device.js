@@ -6,7 +6,7 @@
 const net               = require("net");
 const fs                = require("fs");
 const path              = require("path");
-const { spawn }         = require("child_process");
+const { spawn, execFile } = require("child_process");
 
 const PIPE         = "\\\\.\\pipe\\xdeck";
 const RETRY_MS     = 1000;
@@ -39,6 +39,25 @@ function createDevice(app, emit) {
     let wanted = false;          // a page wants device messages (toMain_device-start)
     let released = false;        // the updater has the COM port
     const waiters = [];
+    let pipe_connected = false;
+    let service_info = null;     // { version, exe } from service-hello
+    let device_info = null;      // last service-status: { connected, busy, released, port, version }
+
+    // Status page: the whole picture changed.
+    function emitService() { emit("service", snapshot(pipe_connected)); }
+    function snapshot(running) {
+        return { running, pipe: pipe_connected, service: service_info, device: device_info };
+    }
+
+    // Is xdeck-service.exe running at all (also when the pipe is not connected)?
+    function serviceRunning() {
+        if (pipe_connected) { return Promise.resolve(true); }
+        if (process.platform != "win32") { return Promise.resolve(false); }
+        return new Promise((resolve) => {
+            execFile("tasklist", ["/FI", "IMAGENAME eq xdeck-service.exe", "/NH", "/FO", "CSV"], { windowsHide: true },
+                (err, stdout) => resolve(!err && /xdeck-service\.exe/i.test(stdout || "")));
+        });
+    }
 
     function setStatus(connected, busy = false) {
         if (status && status.connected == connected && status.busy == busy) { return; }
@@ -70,6 +89,8 @@ function createDevice(app, emit) {
         buffer = "";
 
         s.on("connect", () => {
+            pipe_connected = true;
+            emitService();
             write({ type: "service-hello", app_path: appPath(app), app_version: app.getVersion() });
             write({ type: released ? "service-release-port" : "service-resume-port" });
         });
@@ -92,6 +113,11 @@ function createDevice(app, emit) {
             if (socket != s) { return; }
             socket = null;
             device_connected = false;
+            const was = pipe_connected;
+            pipe_connected = false;
+            service_info = null;
+            device_info = null;
+            if (was) { emitService(); }
             setStatus(false);
             for (const w of waiters.splice(0)) { w.reject(new Error("service gone")); }
         });
@@ -99,6 +125,8 @@ function createDevice(app, emit) {
 
     function handle(msg) {
         if (msg.type == "service-hello") {
+            service_info = { version: msg.version, exe: msg.exe };
+            emitService();
             // A service from an older app version (another app-<version> folder) is still running: replace it.
             if (app.isPackaged && typeof msg.exe == "string" && path.resolve(msg.exe).toLowerCase() != path.resolve(exe).toLowerCase()) {
                 console.log("replacing xdeck-service " + msg.exe);
@@ -110,6 +138,8 @@ function createDevice(app, emit) {
         if (msg.type == "service-status") {
             const was = device_connected;
             device_connected = !!msg.connected;
+            device_info = { connected: !!msg.connected, busy: !!msg.busy, released: !!msg.released, port: msg.port || null, version: msg.version || null };
+            emitService();
             setStatus(device_connected, !!msg.busy);
             if (device_connected && !was && wanted) { write({ type: "get-config" }); }
             return;
@@ -171,6 +201,16 @@ function createDevice(app, emit) {
         async listPorts() {
             const answer = await request({ type: "service-list-ports" }, (m) => m.type == "service-ports");
             return answer.ports || [];
+        },
+        // Status page: { running, pipe, service: { version, exe }, device: { connected, busy, released, port, version } }
+        async serviceState() {
+            return snapshot(await serviceRunning());
+        },
+        // Status page "start service": start it now, without the usual wait between attempts.
+        startService() {
+            last_spawn = 0;
+            startService();
+            connect();
         },
         dispose() {
             clearInterval(timer);
