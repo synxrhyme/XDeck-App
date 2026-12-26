@@ -5,8 +5,6 @@ const fs                                            = require("fs");
 const path                                          = require("path");
 const { createDevice }                              = require("./device");
 
-const singleInstance = app.requestSingleInstanceLock();
-if (!singleInstance) { app.quit(); }
 // Uninstall: stop the XDeck service and remove its autostart entry, else its files stay locked and it comes back on login.
 if (process.argv[1] == "--squirrel-uninstall") {
     const { execSync } = require("child_process");
@@ -14,7 +12,14 @@ if (process.argv[1] == "--squirrel-uninstall") {
         try { execSync(cmd, { stdio: "ignore", windowsHide: true }); } catch { /* not running / no entry */ }
     }
 }
-if (require('electron-squirrel-startup')) { app.quit(); }
+// Squirrel install/update/uninstall runs and a second instance only quit: no window, no device layer, no service
+// (Update.exe waits for every process the app starts, so a spawned service would hang the installer).
+const squirrelEvent = require('electron-squirrel-startup');
+const singleInstance = !squirrelEvent && app.requestSingleInstanceLock();
+if (!singleInstance) {
+    app.quit();
+    return;   // CommonJS module scope: nothing below runs
+}
 
 updateElectronApp();
 
