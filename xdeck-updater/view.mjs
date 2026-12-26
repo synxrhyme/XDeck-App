@@ -144,7 +144,7 @@ function handleMessage(message) {
     if (isVersionMessage(message)) {
         device_version = message.version;
         device_hw = Number(message.hw) || 1;
-        version_log.innerHTML = device_version;
+        version_log.textContent = device_version;
     }
     else if (message.type == "error") {
         console.warn("XDeck error:", message);
@@ -365,7 +365,7 @@ async function checkForUpdates() {
             throw new UpdateError(lang[69]);
         }
 
-        newest_version_log.innerHTML = newest_version;
+        newest_version_log.textContent = newest_version;
         ipcRenderer.send("toMain_dialog-set-last-xdeck-version", { data: newest_version });
 
         if (!currently_connected) {
@@ -619,7 +619,7 @@ function saveXDeckVersion(version) {
 
 ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
     if (data.data) {
-        newest_version_log.innerHTML = data.data;
+        newest_version_log.textContent = data.data;
     }
 });
 

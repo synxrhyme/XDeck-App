@@ -2,8 +2,9 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <!-- the inline import map (three.js for the config view) is allowed by its hash; recompute it when the map changes -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" />
+    <!-- the inline import map (three.js for the config view) is allowed by its hash; recompute it when the map changes.
+         connect-src: the firmware updater opens a WebSocket to the update server (updater-config.json server_url). -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://xdeck.synxrhyme.com" />
     <link rel="stylesheet" href="../resources/assets/css/general.css" />
     <link rel="stylesheet" href="../resources/assets/css/loader.css" />
     <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
