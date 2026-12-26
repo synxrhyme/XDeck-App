@@ -118,6 +118,22 @@ fn find(preferred: Option<&str>) -> Found {
     if busy { Found::Busy } else { Found::None }
 }
 
+/// All USB serial ports as [{ "path", "vid", "pid" }] (ids as lowercase hex, like node-serialport).
+pub fn list_ports() -> Vec<serde_json::Value> {
+    serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| match p.port_type {
+            SerialPortType::UsbPort(usb) => Some(serde_json::json!({
+                "path": p.port_name,
+                "vid": format!("{:04x}", usb.vid),
+                "pid": format!("{:04x}", usb.pid),
+            })),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Opens the port and asks for the version. Returns the open port if it answers like an XDeck.
 fn probe(path: &str) -> serialport::Result<Option<(Box<dyn SerialPort>, String)>> {
     let mut port = serialport::new(path, BAUD).timeout(READ_TIMEOUT).open()?;

@@ -168,6 +168,10 @@ function createDevice(app, emit) {
                 (m) => m.type == "service-ack" && m.cmd == "service-run-action");
             return !!answer.ok;
         },
+        async listPorts() {
+            const answer = await request({ type: "service-list-ports" }, (m) => m.type == "service-ports");
+            return answer.ports || [];
+        },
         dispose() {
             clearInterval(timer);
             if (socket) { socket.destroy(); }

@@ -38,6 +38,7 @@ Service to client: every line the XDeck sends (`config`, `ack`, `event`, ...) go
 | `{"type":"service-get-actions"}` | `{"type":"service-actions","actions":{"1":{"type":"app","value":"C:\\..."}}}` |
 | `{"type":"service-set-actions","actions":{...}}` | `{"type":"service-ack","cmd":"service-set-actions","ok":true}` |
 | `{"type":"service-run-action","btn":1,"action":{"type":"sound","value":"C:\\...\\ding.wav"}}` | `service-ack`; runs the action once (test button) |
+| `{"type":"service-list-ports"}` | `{"type":"service-ports","ports":[{"path":"COM7","vid":"303a","pid":"1001"}]}` (USB serial ports; the updater finds the ROM download port with it) |
 | `{"type":"service-quit"}` | the service exits (the app uses this to replace a service from an older app version) |
 
 Action types: `keybind` (device only, ignored here), `app`, `command` (run through `cmd /c` without a window),

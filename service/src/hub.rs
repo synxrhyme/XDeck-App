@@ -188,6 +188,10 @@ impl Shared {
                 }
                 None => self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": false })),
             },
+            // USB serial ports (the firmware updater looks for the ROM download port; esptool opens it itself).
+            "service-list-ports" => {
+                self.send_to(id, json!({ "type": "service-ports", "ports": crate::device::list_ports() }));
+            }
             "service-quit" => self.ui.quit(),
             _ => self.send_to(id, json!({ "type": "service-error", "cmd": kind, "message": "unknown command" })),
         }
