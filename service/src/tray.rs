@@ -8,7 +8,8 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage, MSG, PM_NOREMOVE, WM_APP,
+    DispatchMessageW, GetMessageW, MessageBoxW, PeekMessageW, PostThreadMessageW, TranslateMessage, IDYES, MB_DEFBUTTON2,
+    MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MSG, PM_NOREMOVE, WM_APP,
 };
 
 enum UiEvent {
@@ -63,6 +64,8 @@ struct Texts {
     open: &'static str,
     autostart: &'static str,
     quit: &'static str,
+    quit_title: &'static str,
+    quit_warning: &'static str,
 }
 
 fn texts(lang: &str) -> Texts {
@@ -75,6 +78,8 @@ fn texts(lang: &str) -> Texts {
             open: "Open XDeck app",
             autostart: "Start with Windows",
             quit: "Quit XDeck service",
+            quit_title: "Quit XDeck service?",
+            quit_warning: "Without the XDeck service some XDeck functions stop working: keys no longer open apps, run commands or play sounds, and the XDeck app cannot reach the XDeck.\n\nKeybinds keep working, the XDeck types them itself.\n\nThe service starts again with the XDeck app or at the next Windows login (if autostart is on).\n\nQuit anyway?",
         }
     } else {
         Texts {
@@ -85,6 +90,8 @@ fn texts(lang: &str) -> Texts {
             open: "XDeck-App öffnen",
             autostart: "Mit Windows starten",
             quit: "XDeck-Dienst beenden",
+            quit_title: "XDeck-Dienst beenden?",
+            quit_warning: "Ohne den XDeck-Dienst funktionieren manche Funktionen des XDeck nicht mehr: Tasten öffnen keine Apps mehr, führen keine Befehle aus und spielen keine Sounds ab, und die XDeck-App erreicht das XDeck nicht.\n\nKeybinds funktionieren weiter, die tippt das XDeck selbst.\n\nDer Dienst startet wieder mit der XDeck-App oder bei der nächsten Windows-Anmeldung (wenn Autostart an ist).\n\nTrotzdem beenden?",
         }
     }
 }
@@ -179,13 +186,32 @@ pub fn run(shared: Arc<Shared>, mut settings: Settings) {
                         settings.save();
                         settings.apply_autostart();
                     }
-                    UiEvent::Menu(id) if id == *quit_item.id() => break 'outer,
+                    UiEvent::Menu(id) if id == *quit_item.id() => {
+                        if confirm_quit(&t) {
+                            break 'outer;
+                        }
+                    }
                     UiEvent::Menu(_) => {}
                 }
             }
         }
     }
     drop(tray);
+}
+
+/// Warns that PC actions stop without the service. True if the user still wants to quit.
+fn confirm_quit(t: &Texts) -> bool {
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(t.quit_warning), wide(t.quit_title));
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDYES
 }
 
 /// Starts the Electron app (single instance: an open app just comes to the front).
