@@ -1,19 +1,31 @@
 const { FusesPlugin } = require('@electron-forge/plugin-fuses')
 const { FuseV1Options, FuseVersion } = require('@electron/fuses')
 const path = require("path")
+const { execSync } = require("child_process")
+
+const service_dir = path.join(__dirname, "service")
+const service_exe = path.join(service_dir, "target", "release", "xdeck-service.exe")
 
 module.exports = {
   packagerConfig: {
     asar: { unpack: '**/esptool.exe' },
+    // the Rust service ends up as resources\xdeck-service.exe (device.js starts it from there)
+    extraResource: [service_exe],
     icon: path.join(__dirname, 'icon'),
     // dev-only files: native build leftovers, helper scripts, user settings of the dev machine
     ignore: [
-      /^\/(build|bin|src|\.vscode|\.claude)(\/|$)/,
+      /^\/(build|bin|src|service|\.vscode|\.claude)(\/|$)/,
       /^\/binding\.gyp$/,
       /^\/resources\/assets\/(config\.json|temp|install_python\.ps1|conversion_tables\.js)$/
     ]
   },
   rebuildConfig: {},
+  hooks: {
+    // package/make/publish always ship a fresh service build (needs Rust: https://rustup.rs)
+    generateAssets: async () => {
+      execSync("cargo build --release", { cwd: service_dir, stdio: "inherit" })
+    }
+  },
   makers: [
     {
       name: '@electron-forge/maker-squirrel',

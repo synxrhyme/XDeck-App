@@ -1,0 +1,45 @@
+# xdeck-service
+
+Small Windows tray program between the XDeck app and the XDeck:
+
+- holds the XDeck's COM port open, so no other program can use it while the service runs,
+- runs the PC-side button actions (open program/file/URL, run a command, play a sound), also when the app is closed,
+- bridges the app to the device over the named pipe `\\.\pipe\xdeck`.
+
+Keybinds are not handled here: the XDeck types them itself over USB-HID.
+
+## Build
+
+    cargo build --release        # or from the app folder: npm run service
+
+`npm run package/make/publish` builds it automatically (forge `generateAssets` hook) and ships it as
+`resources\xdeck-service.exe`. The app starts it when it cannot reach the pipe. The service registers itself in
+`HKCU\...\CurrentVersion\Run` ("XDeck Service"); the tray menu can switch that off. Only one instance runs per user.
+
+Files in `%APPDATA%\XDeck`: `actions.json` (button actions, owned by the service), `service.json` (autostart,
+path of the app for "Open XDeck"), `service.log`.
+
+## Pipe protocol
+
+One JSON object per line (`\n`), the same format as the firmware's serial protocol.
+
+Client to service: every message whose `type` does **not** start with `service-` goes to the XDeck unchanged
+(`get-config`, `update-btn3`, ...). If no XDeck is connected the client gets
+`{"type":"service-error","cmd":"<type>","message":"not connected"}`.
+
+Service to client: every line the XDeck sends (`config`, `ack`, `event`, ...) goes to every client, plus:
+
+| client sends | service answers |
+|---|---|
+| `{"type":"service-hello","app_path":"C:\\...\\XDeck.exe"}` | `{"type":"service-hello","version":"0.1.0","exe":"C:\\...\\xdeck-service.exe"}` and a `service-status` |
+| `{"type":"service-get-status"}` | `{"type":"service-status","connected":true,"busy":false,"released":false,"port":"COM5","version":"0.1.2"}` (also sent to all clients on every change) |
+| `{"type":"service-release-port"}` | closes the port and stops looking for the XDeck (firmware update); taken back on `service-resume-port` or when this client disconnects |
+| `{"type":"service-resume-port"}` | takes the port back |
+| `{"type":"service-get-actions"}` | `{"type":"service-actions","actions":{"1":{"type":"app","value":"C:\\..."}}}` |
+| `{"type":"service-set-actions","actions":{...}}` | `{"type":"service-ack","cmd":"service-set-actions","ok":true}` |
+| `{"type":"service-run-action","btn":1,"action":{"type":"sound","value":"C:\\...\\ding.wav"}}` | `service-ack`; runs the action once (test button) |
+| `{"type":"service-list-ports"}` | `{"type":"service-ports","ports":[{"path":"COM7","vid":"303a","pid":"1001"}]}` (USB serial ports; the updater finds the ROM download port with it) |
+| `{"type":"service-quit"}` | the service exits (the app uses this to replace a service from an older app version) |
+
+Action types: `keybind` (device only, ignored here), `app`, `command` (run through `cmd /c` without a window),
+`sound` (mp3, wav, ogg, flac, m4a). Failed actions show a Windows notification and go to `service.log`.

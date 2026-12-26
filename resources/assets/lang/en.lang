@@ -93,7 +93,7 @@ Click a key or press 1–8.
 Program or file
 Command, e.g. notepad.exe
 Sound file
-Runs once the XDeck service is running. The key then sends no keybind.
+Runs on the PC through the XDeck service (tray icon), even when the app is closed. The key then sends no keybind.
 Keys (up to 5):
 Close
 UI scale
@@ -106,3 +106,21 @@ Brightness
 There is no matching update for this XDeck hardware revision.
 This firmware needs a newer app. Please update the app first.
 The firmware signature is invalid.
+Test
+Test failed: XDeck service not reachable or no target entered.
+Status
+XDeck service (Rust)
+Running
+Not running
+Connection app ↔ service
+Connected
+Not connected
+Connection service ↔ XDeck
+Released for firmware update
+Another program is using the COM port
+Start service
+Service version
+Service program
+COM port
+Firmware version
+Unknown

@@ -1,4 +1,3 @@
-const { SerialPort, ReadlineParser } = window.require('serialport');
 const fs              = window.require('fs');
 const path            = window.require("path");
 const crypto          = window.require("crypto");
@@ -27,7 +26,7 @@ const APP_PROTO    = 2;
 // Windows cannot run an exe from inside app.asar; the packaged app keeps it unpacked next to it (forge.config.js).
 const esptool_path = path.join(assets_path, "esptool.exe").replace("app.asar" + path.sep, "app.asar.unpacked" + path.sep);
 const temp_path    = path.join(process.env.XDECK_DATA, "temp");
-const { findXDeck } = window.require(path.join(assets_path, "..", "..", "xdeck-port.js"));
+import { device } from "../resources/assets/device.mjs";
 
 // ESP32-S3 ROM download mode shows up as USB-Serial-JTAG (VID 303A, PID 1001) on a new COM port.
 const ESPRESSIF_VID    = "303a";
@@ -109,15 +108,12 @@ function isVersionMessage(message) {
     return (message.type == "version" || message.header == "version_update") && typeof message.version == "string";
 }
 
-// ---------------------------------------------------------------- serial connection
+// ---------------------------------------------------------------- XDeck connection (through the XDeck service)
 
-let serialPort = null;
-let port_id;
+// The service (service/) owns the COM port; this page talks to the XDeck through it like every other view.
+// Only esptool needs the raw port: the service releases it from "enter-download-mode" until the flash is done.
 
 let currently_connected = false;
-let connecting = false;
-let scanning_active = true;
-let first_time_error = true;
 
 let device_version = null;
 let device_hw = 1;   // firmware before 0.1.1 does not report hw: those are all revision 1
@@ -128,71 +124,23 @@ let checking_for_updates = false;
 let updating = false;
 let loading_interval;
 
-function connectXDeck() {
-    connecting = true;
-
-    const port = new SerialPort({ path: port_id, baudRate: 115200 });
-    const parser = port.pipe(new ReadlineParser({ delimiter: "\n" }));
-    serialPort = port;
-
-    port.on('open', () => {
-        connecting = false;
-        currently_connected = true;
-        first_time_error = true;
-
+device.onStatus(({ connected, busy }) => {
+    const was = currently_connected;
+    currently_connected = connected;
+    serialWaiters.dispatch({ type: "__status", connected });
+    if (connected) {
         setStatusConnected();
         ipcRenderer.send("toMain_connected");
-        console.log("opened port " + port_id);
-
-        queryVersion().catch((error) => console.warn(error.message));
-    });
-
-    parser.on('data', handleLine);
-
-    port.on('close', () => {
-        connecting = false;
-        currently_connected = false;
-        if (serialPort === port) {
-            serialPort = null;
-        }
-
-        setStatusNotConnected();
-        ipcRenderer.send("toMain_disconnected");
-
-        serialWaiters.dispatch({ type: "__closed" });
-    });
-
-    port.on('error', (error) => {
-        connecting = false;
-        console.warn(error.message);
-
-        if (error.message.includes("Access denied") && first_time_error) {
-            setStatusError();
-            first_time_error = false;
-        }
-
-        if (port.isOpen) {
-            port.close();
-        }
-    });
-}
-
-// Called once per complete line ("\n"), so JSON split over several chunks arrives in one piece.
-function handleLine(line) {
-    line = line.trim();
-    if (!line) {
+        if (!was && !updating) { queryVersion().catch((error) => console.warn(error.message)); }
         return;
     }
+    if (was) { ipcRenderer.send("toMain_disconnected"); }
+    if (busy) { setStatusError(); } else { setStatusNotConnected(); }
+});
 
-    let message;
-    try {
-        message = JSON.parse(line);
-    }
-    catch (error) {
-        console.warn("ignored non-JSON line: " + line);
-        return;
-    }
+device.onMessage(handleMessage);
 
+function handleMessage(message) {
     if (isVersionMessage(message)) {
         device_version = message.version;
         device_hw = Number(message.hw) || 1;
@@ -206,18 +154,16 @@ function handleLine(line) {
 }
 
 function sendToXDeck(object) {
-    if (!serialPort || !serialPort.isOpen) {
+    if (!currently_connected) {
         return false;
     }
 
-    serialPort.write(JSON.stringify(object) + "\n");
+    device.send(object);
     return true;
 }
 
 // Asks the device for its version (up to 3 tries). Resolves with the version string.
 async function queryVersion() {
-    await sleep(750);
-
     for (let attempt = 0; attempt < 3; attempt++) {
         const answer = serialWaiters.wait(isVersionMessage, VERSION_ANSWER_TIMEOUT, lang[50]);
 
@@ -235,39 +181,6 @@ async function queryVersion() {
     }
 
     throw new UpdateError(lang[50]);
-}
-
-function closePort() {
-    return new Promise((resolve) => {
-        if (!serialPort || !serialPort.isOpen) {
-            return resolve();
-        }
-
-        serialPort.close(() => resolve());
-    });
-}
-
-async function check_ports() {
-    if (!scanning_active || currently_connected || connecting) {
-        return;
-    }
-
-    connecting = true;   // blocks overlapping probes
-    const found = await findXDeck(port_id).catch(() => null);
-    connecting = false;
-
-    if (found && scanning_active && !currently_connected && !connecting) {
-        port_id = found;
-        connectXDeck();
-    }
-}
-
-function disconnectXDeck() {
-    scanning_active = false;
-
-    if (serialPort && serialPort.isOpen) {
-        serialPort.close();
-    }
 }
 
 // ---------------------------------------------------------------- UI helpers
@@ -324,21 +237,19 @@ function popupStatus(text, state = "progress") {
 
 // ---------------------------------------------------------------- router hooks (app/router.mjs)
 
-// Shown: release the device layer's port (this page opens it itself) and start looking for the XDeck.
+// Shown: get the device status and version through the service.
 export function onShow() {
-    ipcRenderer.send("toMain_device-stop");
-    scanning_active = true;
+    device.start();
+    if (currently_connected) { queryVersion().catch((error) => console.warn(error.message)); }
 }
 
-// Hidden: never during an update; otherwise free the port for the other views.
+// Hidden: never during an update.
 export async function onHide() {
     if (updating) {
         return false;
     }
 
-    disconnectXDeck();
     closeServer();
-    await sleep(50);   // let the port close before the device layer reopens it
     return true;
 }
 
@@ -544,17 +455,16 @@ async function runUpdate(version) {
         }
 
         popupStatus(lang[61]);
-        const ports_before = new Set((await SerialPort.list().catch(() => [])).map((p) => p.path));
+        const ports_before = new Set((await device.listPorts()).map((p) => p.path));
 
-        scanning_active = false;
         const ack = serialWaiters.wait(
-            (m) => (m.type == "ack" && m.cmd == "enter-download-mode") || m.type == "__closed",
+            (m) => (m.type == "ack" && m.cmd == "enter-download-mode") || (m.type == "__status" && !m.connected),
             ACK_TIMEOUT,
             lang[71]
         );
         sendToXDeck({ type: "enter-download-mode" });
         await ack;      // firmware < 0.1.0 sends no ack, the port closing counts as well
-        await closePort();
+        device.release();   // the service must not touch the ROM download port esptool needs
 
         // 3. find the ROM download port
         popupStatus(lang[62]);
@@ -572,12 +482,13 @@ async function runUpdate(version) {
         version_log.innerHTML = lang[50];
 
         const hint_timer = setTimeout(() => popupStatus(lang[78]), REPLUG_HINT_DELAY);
-        const reconnected = serialWaiters.wait(isVersionMessage, RECONNECT_TIMEOUT, lang[74]);
-        scanning_active = true;
+        const reconnected = serialWaiters.wait((m) => m.type == "__status" && m.connected, RECONNECT_TIMEOUT, lang[74]);
+        device.start();     // the service takes the XDeck back once it runs the new firmware
 
         let new_version;
         try {
-            new_version = (await reconnected).version;
+            await reconnected;
+            new_version = await queryVersion();
         }
         finally {
             clearTimeout(hint_timer);
@@ -602,7 +513,7 @@ async function runUpdate(version) {
         showLog(lang[66] + " " + message, COLOR_ERROR);
     }
     finally {
-        scanning_active = true;
+        device.start();     // also after a failed update: give the port back to the service
         updating = false;
         ipcRenderer.send("toMain_update-finished");
 
@@ -617,14 +528,14 @@ async function findDownloadPort(ports_before) {
     const deadline = Date.now() + DOWNLOAD_PORT_TIMEOUT;
 
     while (Date.now() < deadline) {
-        const ports = await SerialPort.list().catch(() => []);
+        const ports = await device.listPorts();
 
         const fresh = ports.filter((p) =>
-            (p.vendorId || "").toLowerCase() == ESPRESSIF_VID &&
+            p.vid == ESPRESSIF_VID &&
             !ports_before.has(p.path)
         );
 
-        const pick = fresh.find((p) => (p.productId || "").toLowerCase() == ROM_DOWNLOAD_PID) || fresh[0];
+        const pick = fresh.find((p) => p.pid == ROM_DOWNLOAD_PID) || fresh[0];
 
         if (pick) {
             await sleep(500);   // give the driver a moment
@@ -706,8 +617,6 @@ function saveXDeckVersion(version) {
 
 // ---------------------------------------------------------------- start
 
-ipcRenderer.on("toRenderer_disconnect", disconnectXDeck);
-
 ipcRenderer.on("toRenderer_xdeck-firmware-version", (event, data) => {
     if (data.data) {
         newest_version_log.innerHTML = data.data;
@@ -721,4 +630,3 @@ setTimeout(() => {
 }, 100);
 
 setStatusNotConnected();
-setInterval(check_ports, 250);

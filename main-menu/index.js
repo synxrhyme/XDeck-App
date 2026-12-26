@@ -25,6 +25,7 @@ settings_span.innerHTML = lang[2];
 configure_span.innerHTML = lang[3];
 copyright_span.innerHTML = lang[4];
 updater_span.innerHTML = lang[48];
+document.getElementById("status-span").innerHTML = lang[110];
 exit_span.innerHTML = lang[5];
 
 document.getElementById("exit-btn").addEventListener("click", () => {

@@ -48,6 +48,7 @@ $("mode-hold").textContent = lang[81];
 $("action-label").textContent = lang[82];
 $("keys-label").textContent = lang[96];
 $("action-browse").textContent = lang[87];
+$("action-test").textContent = lang[108];
 $("action-note").textContent = lang[95];
 $("panel-close").title = lang[97];
 $("panel-close").setAttribute("aria-label", lang[97]);
@@ -292,6 +293,13 @@ $("action-browse").addEventListener("click", async () => {
     actions[b] = { ...a, value: file };
     saveActions();
     fillPanel();
+});
+
+$("action-test").addEventListener("click", async () => {
+    // commit a value that is still being typed, then run it once like a key press
+    if (document.activeElement == $("action-value")) { $("action-value").blur(); }
+    const ok = await actionStore.run(selected, actionOf(selected));
+    if (!ok) { flashHint(lang[109]); }
 });
 
 // ---- feedback ----

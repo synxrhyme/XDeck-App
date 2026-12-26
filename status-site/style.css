@@ -1,0 +1,3 @@
+.status[data-state="warn"] .dot { background: var(--warning); }
+.row-value.path { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.status-actions { max-width: 640px; margin: 16px 0 0; }
