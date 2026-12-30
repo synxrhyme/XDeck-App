@@ -1,0 +1,5 @@
+# Link the Visual C++ runtime into xdeck-service.exe. Without this the exe needs VCRUNTIME140.dll, which is not
+# part of Windows: on a PC without the "Visual C++ Redistributable" the service would exit before main().
+# Here and not in service/, so that cargo also finds it when started from the app folder (npm run service).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
