@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "mp4", "vorbis", "wav", "flac"] }
 notify-rust = "4"
 winreg = "0.56"
-windows-sys = { version = "0.60", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading"] }
+windows-sys = { version = "0.60", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_Security"] }
 
 # Icon and version info in the exe (Task Manager, autostart list, Explorer).
 [build-dependencies]

@@ -51,6 +51,7 @@ $("action-browse").textContent = lang[87];
 $("action-test").textContent = lang[108];
 $("action-note").textContent = lang[95];
 $("test-output").setAttribute("aria-label", lang[131]);
+$("window-label").textContent = lang[134];
 $("panel-close").title = lang[97];
 $("panel-close").setAttribute("aria-label", lang[97]);
 for (const [type, line] of Object.entries(ACTION_TYPES)) { $("action-type").add(new Option(lang[line], type)); }
@@ -236,6 +237,8 @@ function fillPanel() {
     $("action-keybind").hidden = a.type != "keybind";
     $("action-path").hidden = a.type == "keybind";
     $("action-browse").hidden = a.type == "command";
+    $("window-row").hidden = a.type != "command";
+    $("action-window").checked = !!a.window;
 }
 
 $("panel-close").addEventListener("click", closePanel);
@@ -290,6 +293,13 @@ $("action-value").addEventListener("change", (e) => {
     saveActions();
 });
 
+// Command in a visible cmd window or in the background, for the test and for the key itself
+$("action-window").addEventListener("change", (e) => {
+    actions[selected] = { ...actionOf(selected), window: e.target.checked };
+    saveActions();
+    hideTest();
+});
+
 $("action-browse").addEventListener("click", async () => {
     const b = selected, a = actionOf(b);
     const file = await actionStore.pickFile(a.type);
@@ -300,30 +310,53 @@ $("action-browse").addEventListener("click", async () => {
 });
 
 $("action-test").addEventListener("click", async () => {
+    if (testStoppable) { actionStore.stop(testRun); return; }   // the result ("stopped") comes back like any other
     // commit a value that is still being typed, then run it once like a key press
     if (document.activeElement == $("action-value")) { $("action-value").blur(); }
     const run = ++testRun, a = actionOf(selected);
     $("test-result").hidden = false;
     $("test-output").value = "";
     $("test-output").placeholder = "";
-    $("test-output").hidden = a.type != "command";   // programs and sounds have no output, only an outcome
+    const background = a.type == "command" && !a.window;
+    $("test-output").hidden = !background;   // the rest has no output to show, only an outcome
+    testWindow = a.type == "command" && !!a.window;
     showTestState("running", lang[126]);
+    setStoppable(background);
     const started = await actionStore.run(run, a);
-    if (!started && run == testRun) { $("test-output").hidden = true; showTestState("error", lang[109]); }
+    if (!started && run == testRun) { $("test-output").hidden = true; setStoppable(false); showTestState("error", lang[109]); }
 });
 
 // ---- test result ----
 // Number of the test shown in the panel; messages of older tests (another key, tested again) are dropped.
 let testRun = 0;
+let testStoppable = false;   // a background command is running: the test button stops it
+let testWindow = false;      // the test opened a cmd window
+
+function setStoppable(on) {
+    testStoppable = on;
+    $("action-test").textContent = lang[on ? 132 : 108];
+}
 
 function showTestState(state, text) {
     $("test-state").dataset.state = state;
     $("test-state").textContent = text;
 }
 
+// Also ends what the test still runs in the background.
 function hideTest() {
     testRun++;
+    setStoppable(false);
+    actionStore.stop();
     $("test-result").hidden = true;
+}
+
+export function onHide() { hideTest(); }   // router hook: another view is shown
+
+// Output is made for a terminal: drop colour and cursor codes and what a progress line (\r) has overwritten.
+const CLEAR_SCREEN = /\x1b\[[23]J/;
+function plainText(text) {
+    return text.replace(/\x1b(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\^_])/g, "")
+        .replace(/\r+\n/g, "\n").replace(/[^\n]*\r(?=[^\n])/g, "");
 }
 
 actionStore.onTest((msg) => {
@@ -331,11 +364,16 @@ actionStore.onTest((msg) => {
     const out = $("test-output");
     if (msg.type == "service-action-output") {
         const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;   // don't pull away someone who scrolled up
-        out.setRangeText(msg.text, out.value.length, out.value.length, "preserve");
+        const parts = msg.text.split(CLEAR_SCREEN);
+        if (parts.length > 1) { out.value = ""; }
+        out.setRangeText(plainText(parts.at(-1)), out.value.length, out.value.length, "preserve");
         if (atEnd) { out.scrollTop = out.scrollHeight; }
         return;
     }
     out.placeholder = lang[130];
+    setStoppable(false);
+    if (msg.stopped) { showTestState("stopped", lang[133]); return; }
+    if (msg.ok && testWindow) { showTestState("ok", "✓ " + lang[135]); return; }
     const code = Number.isInteger(msg.code) ? ` (${lang[129]} ${msg.code})` : "";
     if (msg.ok) { showTestState("ok", `✓ ${lang[127]}${code}`); }
     else { showTestState("error", `✕ ${lang[128]}${code}${msg.error ? ": " + msg.error : ""}`); }

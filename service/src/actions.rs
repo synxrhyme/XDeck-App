@@ -5,6 +5,7 @@
 //   { "1": { "type": "app", "value": "C:\\Windows\\notepad.exe" }, "2": { "type": "keybind" } }
 // The service owns the file; the app reads and writes it through the pipe (service-get/set-actions).
 use crate::hub::Shared;
+use crate::job::{Job, CREATE_SUSPENDED};
 use serde_json::{Map, Value};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
@@ -23,7 +24,8 @@ const DRAIN_MS: u64 = 300;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     App(String),
-    Command(String),
+    /// Runs in the background, or with `window` in a cmd window that stays open.
+    Command { cmd: String, window: bool },
     Sound(String),
 }
 
@@ -36,7 +38,7 @@ impl Action {
         }
         match v["type"].as_str()? {
             "app" => Some(Action::App(value)),
-            "command" => Some(Action::Command(value)),
+            "command" => Some(Action::Command { cmd: value, window: v["window"].as_bool().unwrap_or(false) }),
             "sound" => Some(Action::Sound(value)),
             _ => None,
         }
@@ -87,7 +89,8 @@ pub fn run(shared: Arc<Shared>, btn: u64, action: Action) {
     std::thread::spawn(move || {
         let result = match &action {
             Action::App(path) => open(path),
-            Action::Command(cmd) => command(cmd),
+            Action::Command { cmd, window: false } => command(cmd),
+            Action::Command { cmd, window: true } => command_window(cmd),
             Action::Sound(path) => {
                 let shared2 = shared.clone();
                 shared.audio.play(PathBuf::from(path), Box::new(move |result| {
@@ -107,18 +110,19 @@ pub fn run(shared: Arc<Shared>, btn: u64, action: Action) {
 /// What a test run reports: output while it runs, then exactly one `Done`.
 pub enum TestEvent {
     Output(String),
-    /// Exit code (commands only), or why the action could not be started.
+    /// Exit code (background commands only), or why the action could not be started.
     Done(Result<Option<i32>, String>),
 }
 
 /// Runs the action once for the editor's test button. Unlike `run`, the outcome goes to `on_event`
-/// (the app shows it) instead of a Windows notification.
-pub fn test(shared: Arc<Shared>, action: Action, on_event: impl Fn(TestEvent) + Send + 'static) {
+/// (the app shows it) instead of a Windows notification. A background command runs in `job`, which can stop it.
+pub fn test(shared: Arc<Shared>, action: Action, job: Arc<Job>, on_event: impl Fn(TestEvent) + Send + 'static) {
     crate::log::info(&format!("test: {action:?}"));
     std::thread::spawn(move || match &action {
         Action::App(path) => on_event(TestEvent::Done(open(path).map(|_| None))),
-        Action::Command(cmd) => {
-            let result = command_with_output(cmd, |text| on_event(TestEvent::Output(text)));
+        Action::Command { cmd, window: true } => on_event(TestEvent::Done(command_window(cmd).map(|_| None))),
+        Action::Command { cmd, window: false } => {
+            let result = command_with_output(cmd, &job, |text| on_event(TestEvent::Output(text)));
             on_event(TestEvent::Done(result.map(Some)));
         }
         Action::Sound(path) => shared.audio.play(
@@ -149,9 +153,6 @@ pub fn open(target: &str) -> Result<(), String> {
 
 /// Like `open`, with a command line for programs ("" for none).
 pub fn open_with(target: &str, args: &str) -> Result<(), String> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
     let target = target.trim_matches('"');
     let path = Path::new(target);
     let is_url = target.contains("://");
@@ -159,7 +160,14 @@ pub fn open_with(target: &str, args: &str) -> Result<(), String> {
         return Err(format!("not found: {target}"));
     }
     // Programs often expect to start in their own folder.
-    let dir = if is_url { None } else { path.parent().map(|p| wide(p.as_os_str())) };
+    shell_execute(target, args, if is_url { None } else { path.parent() })
+}
+
+fn shell_execute(target: &str, args: &str, dir: Option<&Path>) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let dir = dir.map(|d| wide(d.as_os_str()));
     let verb = wide("open".as_ref());
     let file = wide(target.as_ref());
     let params = wide(args.as_ref());
@@ -187,6 +195,14 @@ fn command(cmd: &str) -> Result<(), String> {
         .map_err(|err| format!("{cmd}: {err}"))
 }
 
+/// Runs the text in a cmd window in the user's folder. The window stays open (/K), so the output can be read.
+/// Not through std::process: the window would inherit the service's own (empty) output and stay blank.
+fn command_window(cmd: &str) -> Result<(), String> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let exe = std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+    shell_execute(&exe, &format!("/D /S /K \"{cmd}\""), home.as_deref())
+}
+
 fn cmd_exe(cmd: &str) -> std::process::Command {
     let mut process = std::process::Command::new("cmd.exe");
     process
@@ -197,12 +213,14 @@ fn cmd_exe(cmd: &str) -> std::process::Command {
 }
 
 /// Like `command`, but waits for the end, hands stdout and stderr on line by line and returns the exit code.
-fn command_with_output(cmd: &str, on_output: impl Fn(String)) -> Result<i32, String> {
+fn command_with_output(cmd: &str, job: &Job, on_output: impl Fn(String)) -> Result<i32, String> {
     let mut child = cmd_exe(cmd)
+        .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|err| format!("{cmd}: {err}"))?;
+    job.start(&mut child).map_err(|err| format!("{cmd}: {err}"))?;
 
     let (tx, rx) = channel::<String>();
     forward_lines(child.stdout.take().unwrap(), tx.clone());

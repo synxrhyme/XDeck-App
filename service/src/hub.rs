@@ -5,6 +5,7 @@
 //   service -> client: every line from the XDeck, plus "service-*" messages (status, answers).
 use crate::actions::{self, Actions, Audio, TestEvent};
 use crate::device::DeviceHandle;
+use crate::job::Job;
 use crate::tray::UiHandle;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -54,6 +55,8 @@ pub struct Shared {
     pub lang: String,
     status: Mutex<Status>,
     clients: Mutex<Clients>,
+    /// Test commands by client, with the client's `run` value.
+    tests: Mutex<HashMap<u64, Vec<(Value, Arc<Job>)>>>,
     next_id: AtomicU64,
 }
 
@@ -67,6 +70,7 @@ impl Shared {
             lang,
             status: Mutex::new(Status::default()),
             clients: Mutex::new(Clients::default()),
+            tests: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
         }
     }
@@ -145,6 +149,22 @@ impl Shared {
         self.update_status(|_| {});
     }
 
+    /// The client is done with its tests: nothing of them may keep running in the background.
+    fn end_tests(&self, id: u64) {
+        let jobs = self.tests.lock().unwrap().remove(&id).unwrap_or_default();
+        for (_, job) in jobs {
+            job.stop_background();
+        }
+    }
+
+    /// The service quits.
+    pub fn stop_all_tests(&self) {
+        let ids: Vec<u64> = self.tests.lock().unwrap().keys().copied().collect();
+        for id in ids {
+            self.end_tests(id);
+        }
+    }
+
     /// Handles one line from pipe client `id`.
     fn on_client_line(self: &Arc<Self>, id: u64, line: &str) {
         let Ok(msg) = serde_json::from_str::<Value>(line) else {
@@ -183,11 +203,23 @@ impl Shared {
             // Runs an action once (test button in the editor); output and outcome go to this client only.
             "service-run-action" => match actions::Action::from_json(&msg["action"]) {
                 Some(action) => {
+                    self.end_tests(id);   // one test at a time
                     self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": true }));
                     let (shared, run) = (self.clone(), msg["run"].clone());
-                    actions::test(self.clone(), action, move |event| {
+                    let job = match Job::new() {
+                        Ok(job) => Arc::new(job),
+                        Err(err) => {
+                            self.send_to(id, json!({ "type": "service-action-result", "run": run, "ok": false, "error": err }));
+                            return;
+                        }
+                    };
+                    self.tests.lock().unwrap().entry(id).or_default().push((run.clone(), job.clone()));
+                    actions::test(self.clone(), action, job.clone(), move |event| {
                         shared.send_to(id, match event {
                             TestEvent::Output(text) => json!({ "type": "service-action-output", "run": run, "text": text }),
+                            TestEvent::Done(_) if job.stopped() => {
+                                json!({ "type": "service-action-result", "run": run, "ok": false, "stopped": true })
+                            }
                             TestEvent::Done(Ok(code)) => {
                                 json!({ "type": "service-action-result", "run": run, "ok": code.unwrap_or(0) == 0, "code": code })
                             }
@@ -198,6 +230,16 @@ impl Shared {
                     });
                 }
                 None => self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": false })),
+            },
+            // With `run`: stops this test command and everything it started. Without: the client is done testing.
+            "service-stop-action" => match msg.get("run") {
+                Some(run) => {
+                    let tests = self.tests.lock().unwrap();
+                    for (_, job) in tests.get(&id).into_iter().flatten().filter(|(r, _)| r == run) {
+                        job.stop();
+                    }
+                }
+                None => self.end_tests(id),
             },
             // USB serial ports (the firmware updater looks for the ROM download port; esptool opens it itself).
             "service-list-ports" => {
@@ -220,6 +262,7 @@ impl Shared {
             clients.senders.remove(&id);
             clients.release_owner == Some(id)
         };
+        self.end_tests(id);
         // An app that crashed mid-update must not leave the buttons dead.
         if was_owner {
             self.resume_port();
