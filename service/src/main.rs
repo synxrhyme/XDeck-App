@@ -12,6 +12,8 @@ mod device;
 #[cfg(windows)]
 mod hub;
 #[cfg(windows)]
+mod job;
+#[cfg(windows)]
 mod log;
 #[cfg(windows)]
 mod settings;
@@ -50,7 +52,8 @@ fn main() {
     device::start(shared.clone());
     rt.spawn(hub::serve(shared.clone(), first_pipe));
 
-    tray::run(shared, settings);   // blocks until "Quit"
+    tray::run(shared.clone(), settings);   // blocks until "Quit"
+    shared.stop_all_tests();
     log::info("xdeck-service stopped");
     drop(rt);
     std::process::exit(0);         // the device thread may sit in a blocking read

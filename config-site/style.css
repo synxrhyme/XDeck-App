@@ -161,6 +161,8 @@
 .icon-btn { width: 32px; height: 32px; background: transparent; border-color: transparent; color: var(--text-2); }
 .icon-btn:hover { color: var(--text); }
 
+.window-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; cursor: pointer; }
+
 /* outcome of the test button; the output is a read-only text field, so it can be selected and copied */
 .test-result { margin-top: 8px; }
 .test-state { margin: 0; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; user-select: text; }

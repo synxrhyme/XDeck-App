@@ -217,6 +217,8 @@ function createDevice(app, emit) {
                 throw err;
             }
         },
+        // Stops one test command, or without `run` ends whatever tests still run in the background.
+        stopAction(run) { write(run === undefined ? { type: "service-stop-action" } : { type: "service-stop-action", run }); },
         async listPorts() {
             const answer = await request({ type: "service-list-ports" }, (m) => m.type == "service-ports");
             return answer.ports || [];

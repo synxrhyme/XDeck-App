@@ -272,6 +272,8 @@ function createWindow() {
     ipcMain.handle("toMain_actions-run", async (event, run, action) => {
         try { return await device.runAction(run, action); } catch { return false; }
     });
+    ipcMain.on("toMain_actions-stop", (event, run) => { device.stopAction(run); });
+    win.webContents.on("did-navigate", () => { device.stopAction(); });   // the page that showed the test is gone
     ipcMain.handle("toMain_pick-file", async (event, kind) => {
         const filters = kind == "sound"
             ? [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "flac", "m4a"] }]

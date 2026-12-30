@@ -41,8 +41,10 @@ Service to client: every line the XDeck sends (`config`, `ack`, `event`, ...) go
 | `{"type":"service-get-actions"}` | `{"type":"service-actions","actions":{"1":{"type":"app","value":"C:\\..."}}}` |
 | `{"type":"service-set-actions","actions":{...}}` | `{"type":"service-ack","cmd":"service-set-actions","ok":true}` |
 | `{"type":"service-run-action","run":1,"action":{"type":"command","value":"ping localhost"}}` | `service-ack`, then runs the action once (test button): `{"type":"service-action-output","run":1,"text":"..."}` per line a command prints, and one `{"type":"service-action-result","run":1,"ok":true,"code":0}` at the end (`code` is null for `app` and `sound`; `"error":"..."` if it could not start). `run` is any value the client picks, only this client gets the messages |
+| `{"type":"service-stop-action","run":1}` | stops this test command and everything it started; its result then has `"stopped":true` |
+| `{"type":"service-stop-action"}` | the client is done testing: ends what its test commands still run in the background, programs with a visible window stay open. Also happens on the next test and when the client disconnects |
 | `{"type":"service-list-ports"}` | `{"type":"service-ports","ports":[{"path":"COM7","vid":"303a","pid":"1001"}]}` (USB serial ports; the updater finds the ROM download port with it) |
 | `{"type":"service-quit"}` | the service exits (the app uses this to replace a service from an older app version) |
 
-Action types: `keybind` (device only, ignored here), `app`, `command` (run through `cmd /c` without a window),
+Action types: `keybind` (device only, ignored here), `app`, `command` (run through `cmd /c` without a window, with `"window":true` through `cmd /k` in a visible window),
 `sound` (mp3, wav, ogg, flac, m4a). Failed actions of a key press show a Windows notification and go to `service.log`.
