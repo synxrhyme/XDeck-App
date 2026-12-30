@@ -61,7 +61,7 @@ h1, h2, h3 { margin: 0; font-family: var(--font-head); font-weight: 600; letter-
 
 /* ---------------------------------------------------------------- controls */
 
-button, select, input { font: inherit; color: inherit; }
+button, select, input, textarea { font: inherit; color: inherit; }
 
 .btn {
     display: inline-flex;
@@ -96,6 +96,13 @@ input[type="text"], select {
 input[type="text"]:hover, select:hover { border-color: #44444e; }
 input[type="text"]:focus-visible, select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select { cursor: pointer; }
+textarea {
+    padding: 8px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select option { background: var(--surface-2); }
 
 /* ---- <xd-color> (resources/assets/color-picker.mjs) ---- */

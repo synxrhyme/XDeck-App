@@ -161,6 +161,13 @@
 .icon-btn { width: 32px; height: 32px; background: transparent; border-color: transparent; color: var(--text-2); }
 .icon-btn:hover { color: var(--text); }
 
+/* outcome of the test button; the output is a read-only text field, so it can be selected and copied */
+.test-result { margin-top: 8px; }
+.test-state { margin: 0; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+.test-state[data-state="ok"] { color: var(--success); }
+.test-state[data-state="error"] { color: var(--danger); }
+#test-output { display: block; width: 100%; margin-top: 6px; font: 12px/1.5 Consolas, monospace; resize: vertical; }
+
 .note { margin: 4px 0 0; color: var(--text-3); font-size: 12px; }
 
 .save-state { min-height: 20px; margin: auto 0 0; padding-top: 16px; font-size: 13px; color: var(--text-2); }

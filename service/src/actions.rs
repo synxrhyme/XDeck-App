@@ -9,10 +9,16 @@ use serde_json::{Map, Value};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Sender};
+use std::io::{BufRead, Read};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A test run sends at most this much output to the app.
+const OUTPUT_MAX: usize = 64 * 1024;
+/// How long a test run waits for the rest of the output after the command has ended.
+const DRAIN_MS: u64 = 300;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -84,13 +90,41 @@ pub fn run(shared: Arc<Shared>, btn: u64, action: Action) {
             Action::Command(cmd) => command(cmd),
             Action::Sound(path) => {
                 let shared2 = shared.clone();
-                shared.audio.play(PathBuf::from(path), Box::new(move |err| report(&shared2, btn, &err)));
+                shared.audio.play(PathBuf::from(path), Box::new(move |result| {
+                    if let Err(err) = result {
+                        report(&shared2, btn, &err);
+                    }
+                }));
                 Ok(())
             }
         };
         if let Err(err) = result {
             report(&shared, btn, &err);
         }
+    });
+}
+
+/// What a test run reports: output while it runs, then exactly one `Done`.
+pub enum TestEvent {
+    Output(String),
+    /// Exit code (commands only), or why the action could not be started.
+    Done(Result<Option<i32>, String>),
+}
+
+/// Runs the action once for the editor's test button. Unlike `run`, the outcome goes to `on_event`
+/// (the app shows it) instead of a Windows notification.
+pub fn test(shared: Arc<Shared>, action: Action, on_event: impl Fn(TestEvent) + Send + 'static) {
+    crate::log::info(&format!("test: {action:?}"));
+    std::thread::spawn(move || match &action {
+        Action::App(path) => on_event(TestEvent::Done(open(path).map(|_| None))),
+        Action::Command(cmd) => {
+            let result = command_with_output(cmd, |text| on_event(TestEvent::Output(text)));
+            on_event(TestEvent::Done(result.map(Some)));
+        }
+        Action::Sound(path) => shared.audio.play(
+            PathBuf::from(path),
+            Box::new(move |result| on_event(TestEvent::Done(result.map(|_| None)))),
+        ),
     });
 }
 
@@ -145,10 +179,7 @@ pub fn open_with(target: &str, args: &str) -> Result<(), String> {
 
 /// Runs the text through cmd.exe without a console window, like the Run dialog would with "cmd /c".
 fn command(cmd: &str) -> Result<(), String> {
-    std::process::Command::new("cmd.exe")
-        .raw_arg(format!("/D /S /C \"{cmd}\""))   // /S: cmd strips exactly the outer quotes, the rest stays as typed
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(std::process::Stdio::null())
+    cmd_exe(cmd)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -156,22 +187,105 @@ fn command(cmd: &str) -> Result<(), String> {
         .map_err(|err| format!("{cmd}: {err}"))
 }
 
-type OnError = Box<dyn FnOnce(String) + Send>;
+fn cmd_exe(cmd: &str) -> std::process::Command {
+    let mut process = std::process::Command::new("cmd.exe");
+    process
+        .raw_arg(format!("/D /S /C \"{cmd}\""))   // /S: cmd strips exactly the outer quotes, the rest stays as typed
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null());
+    process
+}
+
+/// Like `command`, but waits for the end, hands stdout and stderr on line by line and returns the exit code.
+fn command_with_output(cmd: &str, on_output: impl Fn(String)) -> Result<i32, String> {
+    let mut child = cmd_exe(cmd)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("{cmd}: {err}"))?;
+
+    let (tx, rx) = channel::<String>();
+    forward_lines(child.stdout.take().unwrap(), tx.clone());
+    forward_lines(child.stderr.take().unwrap(), tx);
+
+    let mut sent = 0;
+    let mut exit: Option<(i32, Instant)> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(text) if sent < OUTPUT_MAX => {
+                sent += text.len();
+                on_output(if sent < OUTPUT_MAX { text } else { text + "[...]\n" });
+            }
+            Ok(_) => {}
+            Err(RecvTimeoutError::Timeout) => {}
+            // both pipes closed: nothing more to come, only the exit code is missing
+            Err(RecvTimeoutError::Disconnected) => {
+                return child.wait().map(|s| s.code().unwrap_or(-1)).map_err(|err| format!("{cmd}: {err}"));
+            }
+        }
+        if exit.is_none() {
+            if let Some(status) = child.try_wait().map_err(|err| format!("{cmd}: {err}"))? {
+                exit = Some((status.code().unwrap_or(-1), Instant::now()));
+            }
+        }
+        // A program left running by the command ("start notepad") inherits the pipes and keeps them open:
+        // don't wait for it, the command itself is done.
+        if let Some((code, at)) = exit {
+            if at.elapsed() >= Duration::from_millis(DRAIN_MS) {
+                return Ok(code);
+            }
+        }
+    }
+}
+
+/// Reads until the pipe closes, even when nobody listens any more: a full pipe would block the program.
+fn forward_lines(pipe: impl Read + Send + 'static, tx: Sender<String>) {
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(pipe);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match (&mut reader).take(8192).read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {
+                    let _ = tx.send(decode(&line));
+                }
+            }
+        }
+    });
+}
+
+/// Console programs write UTF-8 or the OEM code page (850 on a German Windows).
+fn decode(bytes: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP};
+
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let mut buf = vec![0u16; bytes.len()];   // a code page never needs more UTF-16 units than bytes
+    let len = unsafe {
+        MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, buf.as_mut_ptr(), buf.len() as i32)
+    };
+    String::from_utf16_lossy(&buf[..len.max(0) as usize])
+}
+
+/// Called once: the sound started, or why it could not be played.
+type OnStarted = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 /// Sound output on its own thread (the audio stream must stay on one thread).
 /// Sounds overlap; the output device is opened on first use and reopened after an error.
 pub struct Audio {
-    tx: Sender<(PathBuf, OnError)>,
+    tx: Sender<(PathBuf, OnStarted)>,
 }
 
 impl Audio {
     pub fn start() -> Self {
-        let (tx, rx) = channel::<(PathBuf, OnError)>();
+        let (tx, rx) = channel::<(PathBuf, OnStarted)>();
         std::thread::Builder::new()
             .name("audio".into())
             .spawn(move || {
                 let mut sink: Option<rodio::MixerDeviceSink> = None;
-                for (path, on_error) in rx {
+                for (path, on_started) in rx {
                     if sink.is_none() {
                         match rodio::DeviceSinkBuilder::open_default_sink() {
                             Ok(mut s) => {
@@ -179,7 +293,7 @@ impl Audio {
                                 sink = Some(s);
                             }
                             Err(err) => {
-                                on_error(format!("no audio output: {err}"));
+                                on_started(Err(format!("no audio output: {err}")));
                                 continue;
                             }
                         }
@@ -191,10 +305,13 @@ impl Audio {
                                 .map_err(|err| format!("{}: {err}", path.display()))
                         });
                     match played {
-                        Ok(player) => player.detach(),
+                        Ok(player) => {
+                            player.detach();
+                            on_started(Ok(()));
+                        }
                         Err(err) => {
                             sink = None;   // maybe the output device went away: reopen next time
-                            on_error(err);
+                            on_started(Err(err));
                         }
                     }
                 }
@@ -203,7 +320,7 @@ impl Audio {
         Audio { tx }
     }
 
-    pub fn play(&self, path: PathBuf, on_error: OnError) {
-        let _ = self.tx.send((path, on_error));
+    pub fn play(&self, path: PathBuf, on_started: OnStarted) {
+        let _ = self.tx.send((path, on_started));
     }
 }

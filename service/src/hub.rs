@@ -3,7 +3,7 @@
 // Every message is one JSON object per line, the same format the firmware speaks.
 //   client -> service: "service-*" messages are handled here, everything else goes to the XDeck as is.
 //   service -> client: every line from the XDeck, plus "service-*" messages (status, answers).
-use crate::actions::{self, Actions, Audio};
+use crate::actions::{self, Actions, Audio, TestEvent};
 use crate::device::DeviceHandle;
 use crate::tray::UiHandle;
 use serde_json::{json, Value};
@@ -180,12 +180,22 @@ impl Shared {
                 let ok = self.actions.lock().unwrap().set(msg["actions"].clone());
                 self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": ok }));
             }
-            // Runs an action once, as if its button was pressed (test button in the editor).
+            // Runs an action once (test button in the editor); output and outcome go to this client only.
             "service-run-action" => match actions::Action::from_json(&msg["action"]) {
                 Some(action) => {
-                    let btn = msg["btn"].as_u64().unwrap_or(0);
-                    actions::run(self.clone(), btn, action);
                     self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": true }));
+                    let (shared, run) = (self.clone(), msg["run"].clone());
+                    actions::test(self.clone(), action, move |event| {
+                        shared.send_to(id, match event {
+                            TestEvent::Output(text) => json!({ "type": "service-action-output", "run": run, "text": text }),
+                            TestEvent::Done(Ok(code)) => {
+                                json!({ "type": "service-action-result", "run": run, "ok": code.unwrap_or(0) == 0, "code": code })
+                            }
+                            TestEvent::Done(Err(err)) => {
+                                json!({ "type": "service-action-result", "run": run, "ok": false, "error": err })
+                            }
+                        });
+                    });
                 }
                 None => self.send_to(id, json!({ "type": "service-ack", "cmd": kind, "ok": false })),
             },

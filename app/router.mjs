@@ -54,6 +54,14 @@ document.querySelector(".brand").addEventListener("click", async (e) => {
     location.href = e.currentTarget.getAttribute("href");
 });
 
+// Ctrl+A selects the whole text of the focused text field, in every view.
+document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.key.toLowerCase() != "a") { return; }   // Ctrl+Alt is AltGr
+    if (!e.target.matches('textarea, input[type="text"]')) { return; }
+    e.preventDefault();
+    e.target.select();
+});
+
 // ---- views ----
 function load(page) {
     const dir = path.join(root, page);
