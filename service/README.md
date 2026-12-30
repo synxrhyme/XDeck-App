@@ -12,6 +12,9 @@ Keybinds are not handled here: the XDeck types them itself over USB-HID.
 
     cargo build --release        # or from the app folder: npm run service
 
+The Visual C++ runtime is linked in (`../.cargo/config.toml`), so the exe also starts on PCs without the
+Visual C++ Redistributable (fresh Windows, Windows Sandbox).
+
 `npm run package/make/publish` builds it automatically (forge `generateAssets` hook) and ships it as
 `resources\xdeck-service.exe`. The app starts it when it cannot reach the pipe. The service registers itself in
 `HKCU\...\CurrentVersion\Run` ("XDeck Service"); the tray menu can switch that off. Only one instance runs per user.
