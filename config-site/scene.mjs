@@ -21,6 +21,7 @@ const LED_FADE_MS = 125;   // same linear fade as the firmware (updateLeds)
 const BUTTON_LEDS = [0, 1, 2, 3, 11, 10, 9, 8];   // firmware BUTTON_LEDS: strip snakes from top left; 0-3 above row 1, 8-11 below row 2
 const BG_LEDS = [4, 5, 6, 7];                     // background row between the key rows, right to left
 const GLOW_HDR = 2;        // glow brighter than white, so only the LEDs pass the bloom threshold
+const KEY_LED_DIM = 0.35;  // key LEDs lie open in front of/behind the rows, the background LEDs are half hidden by keycaps: dim them to match
 const MM = 0.034;          // model units per millimetre
 const DESK_GAP = 150 * MM; // the deck floats 15 cm above the desk
 const DAMPING_PER_60FPS = 0.1;   // orbit damping as it feels at 60 fps, at any frame rate
@@ -227,12 +228,12 @@ export async function createDeckScene(canvas, { glb, onKeyClick, onKeyPress, onF
         return tween(k, ms, (t) => { k.press = from + (to - from) * t; k.mesh.position.y = k.baseY - KEY_TRAVEL * k.press; });
     }
     function fadeLed(index, target) {
-        const led = leds[index], from = led.color.clone();
+        const led = leds[index], from = led.color.clone(), dim = BG_LEDS.includes(index) ? 1 : KEY_LED_DIM;
         return tween(led, LED_FADE_MS, (t) => {
             led.color.lerpColors(from, target, t);
-            led.glow.material.color.copy(led.color).multiplyScalar(GLOW_HDR);
+            led.glow.material.color.copy(led.color).multiplyScalar(GLOW_HDR * dim);
             led.light.color.copy(led.color);
-            led.light.intensity = 0.6 * Math.max(led.color.r, led.color.g, led.color.b);
+            led.light.intensity = 0.6 * dim * Math.max(led.color.r, led.color.g, led.color.b);
         });
     }
 
