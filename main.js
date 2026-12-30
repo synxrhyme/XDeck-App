@@ -269,8 +269,8 @@ function createWindow() {
     ipcMain.handle("toMain_list-ports", async () => {
         try { return await device.listPorts(); } catch { return []; }
     });
-    ipcMain.handle("toMain_actions-run", async (event, btn, action) => {
-        try { return await device.runAction(btn, action); } catch { return false; }
+    ipcMain.handle("toMain_actions-run", async (event, run, action) => {
+        try { return await device.runAction(run, action); } catch { return false; }
     });
     ipcMain.handle("toMain_pick-file", async (event, kind) => {
         const filters = kind == "sound"

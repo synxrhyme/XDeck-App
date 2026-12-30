@@ -50,6 +50,7 @@ $("keys-label").textContent = lang[96];
 $("action-browse").textContent = lang[87];
 $("action-test").textContent = lang[108];
 $("action-note").textContent = lang[95];
+$("test-output").setAttribute("aria-label", lang[131]);
 $("panel-close").title = lang[97];
 $("panel-close").setAttribute("aria-label", lang[97]);
 for (const [type, line] of Object.entries(ACTION_TYPES)) { $("action-type").add(new Option(lang[line], type)); }
@@ -195,6 +196,7 @@ function openPanel(b) {
     if (!config) { flashHint(lang[47]); return; }
     if (selected == b) { return; }   // already open: the click only plays the dip animation
     selected = b;
+    hideTest();
     scene.setSelected(b);
     fillPanel();
     $("panel").classList.add("open");
@@ -206,6 +208,7 @@ function closePanel() {
     // commit a field that is still being edited while `selected` is set, and don't leave focus in the hidden panel
     if ($("panel").contains(document.activeElement)) { document.activeElement.blur(); }
     selected = null;
+    hideTest();
     scene.setSelected(null);
     $("panel").classList.remove("open");
     $("panel").setAttribute("aria-hidden", "true");
@@ -277,6 +280,7 @@ $("action-type").addEventListener("change", (e) => {
     } else {
         actions[b] = { ...before, type, value: "" };
     }
+    hideTest();
     saveActions();
     fillPanel();
 });
@@ -298,8 +302,43 @@ $("action-browse").addEventListener("click", async () => {
 $("action-test").addEventListener("click", async () => {
     // commit a value that is still being typed, then run it once like a key press
     if (document.activeElement == $("action-value")) { $("action-value").blur(); }
-    const ok = await actionStore.run(selected, actionOf(selected));
-    if (!ok) { flashHint(lang[109]); }
+    const run = ++testRun, a = actionOf(selected);
+    $("test-result").hidden = false;
+    $("test-output").value = "";
+    $("test-output").placeholder = "";
+    $("test-output").hidden = a.type != "command";   // programs and sounds have no output, only an outcome
+    showTestState("running", lang[126]);
+    const started = await actionStore.run(run, a);
+    if (!started && run == testRun) { $("test-output").hidden = true; showTestState("error", lang[109]); }
+});
+
+// ---- test result ----
+// Number of the test shown in the panel; messages of older tests (another key, tested again) are dropped.
+let testRun = 0;
+
+function showTestState(state, text) {
+    $("test-state").dataset.state = state;
+    $("test-state").textContent = text;
+}
+
+function hideTest() {
+    testRun++;
+    $("test-result").hidden = true;
+}
+
+actionStore.onTest((msg) => {
+    if (msg.run !== testRun) { return; }
+    const out = $("test-output");
+    if (msg.type == "service-action-output") {
+        const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;   // don't pull away someone who scrolled up
+        out.setRangeText(msg.text, out.value.length, out.value.length, "preserve");
+        if (atEnd) { out.scrollTop = out.scrollHeight; }
+        return;
+    }
+    out.placeholder = lang[130];
+    const code = Number.isInteger(msg.code) ? ` (${lang[129]} ${msg.code})` : "";
+    if (msg.ok) { showTestState("ok", `✓ ${lang[127]}${code}`); }
+    else { showTestState("error", `✕ ${lang[128]}${code}${msg.error ? ": " + msg.error : ""}`); }
 });
 
 // ---- feedback ----

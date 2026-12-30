@@ -1,7 +1,8 @@
 // Central device layer: the main process talks to the XDeck service (service/, Rust) over the named pipe
 // \\.\pipe\xdeck; the service owns the COM port, so pages only talk IPC.
 //   renderer -> main: toMain_device-start, toMain_device-stop, toMain_device-send (JSON object)
-//   main -> renderer: toRenderer_device-status ({connected, busy}), toRenderer_device-msg (parsed JSON line)
+//   main -> renderer: toRenderer_device-status ({connected, busy}), toRenderer_device-msg (parsed JSON line),
+//                     toRenderer_device-action (output and result of a test run)
 // Pipe protocol: service/README.md. The service keeps running when the app closes (button actions, tray).
 const net               = require("net");
 const fs                = require("fs");
@@ -39,6 +40,7 @@ function createDevice(app, emit) {
     let wanted = false;          // a page wants device messages (toMain_device-start)
     let released = false;        // the updater has the COM port
     const waiters = [];
+    const test_runs = new Set(); // test runs without a result yet
     let pipe_connected = false;
     let service_info = null;     // { version, exe } from service-hello
     let device_info = null;      // last service-status: { connected, busy, released, port, version }
@@ -122,6 +124,8 @@ function createDevice(app, emit) {
             if (was) { emitService(); }
             setStatus(false);
             for (const w of waiters.splice(0)) { w.reject(new Error("service gone")); }
+            for (const run of test_runs) { emit("action", { type: "service-action-result", run, ok: false, error: "service gone" }); }
+            test_runs.clear();
         });
     }
 
@@ -144,6 +148,11 @@ function createDevice(app, emit) {
             emitService();
             setStatus(device_connected, !!msg.busy);
             if (device_connected && !was && wanted) { write({ type: "get-config" }); }
+            return;
+        }
+        if (msg.type == "service-action-output" || msg.type == "service-action-result") {
+            if (msg.type == "service-action-result") { test_runs.delete(msg.run); }
+            emit("action", msg);
             return;
         }
         const i = waiters.findIndex((w) => w.match(msg));
@@ -195,10 +204,18 @@ function createDevice(app, emit) {
                 (m) => m.type == "service-ack" && m.cmd == "service-set-actions");
             if (!answer.ok) { throw new Error("service could not save actions"); }
         },
-        async runAction(btn, action) {
-            const answer = await request({ type: "service-run-action", btn, action },
-                (m) => m.type == "service-ack" && m.cmd == "service-run-action");
-            return !!answer.ok;
+        // Test run: true if the service started it; output and result follow as "action" messages with this `run`.
+        async runAction(run, action) {
+            test_runs.add(run);
+            try {
+                const answer = await request({ type: "service-run-action", run, action },
+                    (m) => m.type == "service-ack" && m.cmd == "service-run-action");
+                if (!answer.ok) { test_runs.delete(run); }
+                return !!answer.ok;
+            } catch (err) {
+                test_runs.delete(run);
+                throw err;
+            }
         },
         async listPorts() {
             const answer = await request({ type: "service-list-ports" }, (m) => m.type == "service-ports");

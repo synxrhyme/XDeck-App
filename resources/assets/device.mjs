@@ -21,5 +21,7 @@ export const actions = {
     load: () => ipcRenderer.invoke("toMain_actions-get"),
     save: (all) => ipcRenderer.invoke("toMain_actions-set", all),
     pickFile: (kind) => ipcRenderer.invoke("toMain_pick-file", kind),
-    run: (btn, action) => ipcRenderer.invoke("toMain_actions-run", btn, action),   // test: runs it once in the XDeck service
+    // test: runs it once in the XDeck service; onTest gets its output and result, marked with the same `run`
+    run: (run, action) => ipcRenderer.invoke("toMain_actions-run", run, action),
+    onTest: (cb) => ipcRenderer.on("toRenderer_device-action", (event, msg) => cb(msg)),
 };
